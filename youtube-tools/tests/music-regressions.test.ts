@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { musicRows } from "./live/music-page.ts";
 
 const file =
   process.env.YOUTUBE_TOOLS_ARTIFACT === "youtube-tools.debug.js"
@@ -1668,35 +1667,4 @@ void test("unrelated page mutations do not retry a rejected last video", async (
   const before = reads;
   for (let index = 0; index < 10; index++) page.update();
   assert.equal(reads, before);
-});
-
-void test("the Music smoke test counts a clip linked through its text column", () => {
-  const row = {
-    getClientRects: () => [0],
-    data: {
-      navigationEndpoint: { browseEndpoint: {} },
-      flexColumns: [
-        {
-          musicResponsiveListItemFlexColumnRenderer: {
-            text: {
-              runs: [
-                {
-                  navigationEndpoint: item(clipId, clip)
-                    .playlistPanelVideoRenderer.navigationEndpoint,
-                },
-              ],
-            },
-          },
-        },
-      ],
-    },
-  };
-  const result: unknown = runInNewContext(`(${musicRows.toString()})("rows")`, {
-    document: { querySelectorAll: () => [row] },
-    getComputedStyle: () => ({ visibility: "visible" }),
-  });
-  assert.equal(
-    JSON.stringify(result),
-    JSON.stringify({ visibleTracks: 0, visibleClips: 1, classified: 1 }),
-  );
 });

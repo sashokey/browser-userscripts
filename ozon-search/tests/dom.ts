@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Script } from 'node:vm';
+import { JSDOM, VirtualConsole } from 'jsdom';
+
+export type Artifact = 'compiled' | 'user';
+export const artifacts: readonly Artifact[] = ['compiled', 'user'];
+
+export async function withDom(artifact: Artifact, html: string, path: string, run: (dom: Fixture, code: string) => Promise<void>) {
+  const code = await readFile(new URL(artifact === 'compiled' ? '../.build/ozon-search.js' : '../ozon-search.user.js', import.meta.url), 'utf8');
+  const dom = new Fixture(html, path);
+  try {
+    await run(dom, code);
+    assert.deepEqual(dom.errors, []);
+  } finally {
+    dom.close();
+  }
+}
+
+export class Fixture {
+  readonly errors: Error[] = [];
+  readonly dom: JSDOM;
+  readonly window: JSDOM['window'];
+
+  constructor(html: string, path: string) {
+    const console = new VirtualConsole();
+    console.on('jsdomError', error => this.errors.push(error));
+    this.dom = new JSDOM(html, {
+      url: new URL(path, 'https://www.ozon.ru').href,
+      runScripts: 'outside-only',
+      pretendToBeVisual: true,
+      virtualConsole: console,
+    });
+    this.window = this.dom.window;
+    const window = this.window;
+    function rejectNetwork() { throw new Error('Unexpected network request in Ozon fixture'); }
+    Object.defineProperties(window, {
+      XMLHttpRequest: { value: rejectNetwork },
+      WebSocket: { value: rejectNetwork },
+      fetch: { value: rejectNetwork },
+    });
+    const navigation = new window.EventTarget();
+    Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+    for (const method of ['pushState', 'replaceState'] as const) {
+      const original = window.history[method].bind(window.history);
+      window.history[method] = (...args) => {
+        original(...args);
+        if (window.navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
+      };
+    }
+    window.addEventListener('popstate', () => {
+      if (window.navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
+    });
+    window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const width = this.matches('[data-widget="tileGridDesktop"]') ? 600 : 0;
+      const height = width / 2;
+      return { x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height, toJSON: () => ({ width, height }) };
+    };
+  }
+
+  close() {
+    this.window.close();
+  }
+
+  run(code: string): void {
+    new Script(code).runInContext(this.dom.getInternalVMContext());
+  }
+
+  evaluate<Result, Input = undefined>(callback: (input: Input) => Result, input?: Input): Promise<Awaited<Result>>;
+  evaluate<Input>(callback: (input: Input) => unknown, input?: Input): Promise<unknown> {
+    const result: unknown = new Script(`(${callback.toString()})(${JSON.stringify(input) ?? 'undefined'})`).runInContext(this.dom.getInternalVMContext());
+    return Promise.resolve(result).then(value => structuredClone(value));
+  }
+
+  async until<Input = undefined>(predicate: (input: Input) => unknown, input?: Input): Promise<void> {
+    await waitFor(() => this.evaluate(predicate, input), predicate.toString());
+  }
+
+  async atPath(path: string): Promise<void> {
+    await waitFor(() => this.window.location.pathname === path, path);
+  }
+
+  addStyle(css: string) {
+    const style = this.window.document.createElement('style');
+    style.textContent = css;
+    this.window.document.head.append(style);
+  }
+
+  find(selector: string) {
+    return new Selection(this, selector);
+  }
+
+  control(role: 'spinbutton' | 'switch' | 'status', label?: string) {
+    const selector = `[role="${role}"]`;
+    if (role === 'switch' && label !== undefined) {
+      return new Selection(this, selector, element => element.closest('label')?.textContent === label);
+    }
+    return this.find(`${selector}${label === undefined ? '' : `[aria-label="${label}"]`}`);
+  }
+}
+
+async function waitFor(condition: () => unknown, description: string): Promise<void> {
+  for (let attempts = 0; attempts < 150; attempts++) {
+    if (await Promise.resolve(condition())) return;
+    await delay(10);
+  }
+  assert.fail(`Fixture condition did not become true: ${description}`);
+}
+
+class Selection {
+  readonly fixture: Fixture;
+  readonly selector: string;
+  readonly matches: (node: HTMLElement) => boolean;
+
+  constructor(fixture: Fixture, selector: string, matches = (_node: HTMLElement) => true) {
+    this.fixture = fixture;
+    this.selector = selector;
+    this.matches = matches;
+  }
+
+  all(): HTMLElement[] {
+    const selector = this.selector.replace(/:visible$/, '');
+    const nodes = [...this.fixture.window.document.querySelectorAll<HTMLElement>(selector)].filter(this.matches);
+    return selector === this.selector ? nodes : nodes.filter(node => this.visible(node));
+  }
+
+  visible(node = this.all()[0]): boolean {
+    return !!node && this.fixture.window.getComputedStyle(node).display !== 'none';
+  }
+
+  count(): number { return this.all().length; }
+
+  async waitFor(state: 'present' | 'absent' = 'present'): Promise<void> {
+    await waitFor(() => (this.count() > 0) === (state === 'present'), `${this.selector} is ${state}`);
+  }
+
+  async element(): Promise<HTMLElement> {
+    await this.waitFor();
+    const element = this.all()[0];
+    assert.ok(element);
+    return element;
+  }
+
+  evaluate<Result, Input = undefined>(callback: (element: HTMLElement, input: Input) => Result, input?: Input): Promise<Awaited<Result>>;
+  async evaluate<Input>(callback: (element: HTMLElement, input: Input) => unknown, input?: Input): Promise<unknown> {
+    const element = await this.element();
+    Reflect.set(this.fixture.window, 'fixtureTarget', element);
+    try {
+      return await this.fixture.evaluate(([source, value]) => {
+        const run: unknown = eval(`(${source})`);
+        if (typeof run !== 'function') throw new TypeError('Invalid fixture callback');
+        const result: unknown = Reflect.apply(run, undefined, [Reflect.get(window, 'fixtureTarget'), value]);
+        return result;
+      }, [callback.toString(), input] as const);
+    } finally {
+      Reflect.deleteProperty(this.fixture.window, 'fixtureTarget');
+    }
+  }
+
+  async input(): Promise<HTMLInputElement> {
+    const element = await this.element();
+    assert.ok(element instanceof this.fixture.window.HTMLInputElement);
+    return element;
+  }
+
+  async fill(value: string): Promise<void> {
+    const input = await this.input();
+    input.value = value;
+    input.dispatchEvent(new this.fixture.window.Event('input', { bubbles: true }));
+  }
+
+  async press(key: string): Promise<void> {
+    (await this.element()).dispatchEvent(new this.fixture.window.KeyboardEvent('keydown', { key, bubbles: true }));
+  }
+
+  async setChecked(checked: boolean): Promise<void> {
+    const input = await this.input();
+    if (input.checked !== checked) input.click();
+    assert.equal(input.checked, checked);
+  }
+
+  async attribute(name: string): Promise<string | null> {
+    return (await this.element()).getAttribute(name);
+  }
+
+  async value(): Promise<string> {
+    return (await this.input()).value;
+  }
+}

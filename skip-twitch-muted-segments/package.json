@@ -13,18 +13,18 @@
     "check": "npm run lint && npm test && npm run test:sensitivity"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
     "@types/firefox-webext-browser": "143.0.0",
+    "@types/jsdom": "30.0.0",
+    "@types/node": "24.19.2",
     "@violentmonkey/types": "0.3.4",
     "chrome-types": "0.1.461",
     "esbuild": "0.28.2",
     "eslint": "10.14.0",
     "jiti": "2.7.0",
-    "playwright": "1.62.1",
+    "jsdom": "29.1.1",
     "terser": "5.51.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "user-agent-data-types": "0.4.2"
   }
 }
-

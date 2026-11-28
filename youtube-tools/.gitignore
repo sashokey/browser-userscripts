@@ -1,6 +1,2 @@
 node_modules/
-/test-results/
-/playwright-report/
-
-
 /youtube-tools.debug.js
