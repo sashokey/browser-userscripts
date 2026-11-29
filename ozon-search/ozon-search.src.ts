@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      4
+// @version      5
 // @description  Violentmonkey: adds rating and review ranges, 30-minute delivery and Eat Soon filters. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -20,6 +20,8 @@
   const PRICE = '[filter-key="currency_price"], [filterkey="currency_price"]';
   const GRID = '[data-widget="tileGridDesktop"]';
   const CARD = GRID + ' .tile-root';
+  const PAGED_RESULTS = '[data-widget="infiniteVirtualPaginator"] #contentScrollPaginator';
+  const BATCH_ORDER = '--ozr-batch-index';
   const FILTERS = '[data-widget="filtersDesktop"]';
   const SEARCH = '[data-widget="searchBarDesktop"]';
   const FRESH_FLAG = '[title="Ozon fresh"]';
@@ -56,12 +58,23 @@
   let frame = 0, timer: number | undefined, serial = 0;
   let activeRoot: HTMLElement | null = null;
   let routeRoot: HTMLElement | null = null;
+  let compactList: HTMLElement | null = null;
+  let orderedBatches = new Set<HTMLElement>();
   let freshOnly = false, eatSoonOnly = false;
   try { freshOnly = sessionStorage.getItem(ID + '-fresh-only') === 'true'; } catch {}
   const style = document.createElement('style');
   style.id = ID + '-style';
   style.textContent = `
     [data-ozr-hidden]{display:none!important}
+    [data-ozr-packed]{display:grid!important;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px 10px;reading-flow:grid-rows}
+    [data-ozr-packed] div:not([role]):has(${GRID}),
+    [data-ozr-packed] ${GRID},
+    [data-ozr-packed] ${GRID} div:has(> .tile-root){display:contents!important}
+    [data-ozr-packed] [data-widget="separator"],
+    [data-ozr-packed] div:has(${GRID}) > :not(:has(${GRID})):has([data-widget="separator"]){display:none!important}
+    [data-ozr-packed] ${CARD}{order:var(${BATCH_ORDER},0)}
+    [data-ozr-packed] > :not(:is(${GRID},:has(${GRID}))){grid-column:1/-1;order:2147483647}
+    [data-ozr-packed] [data-ozr-empty]{grid-column:1/-1;order:-1}
     [data-ozr] [data-ozr-range]{margin-bottom:0}
     [data-ozr] [data-ozr-field] p{display:block;pointer-events:none}
     [data-ozr] [data-ozr-field][data-ozr-focus]{outline:1px solid var(--bgActionPrimary,#005bff)}
@@ -491,6 +504,25 @@
     return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, eatSoon, quantity: hasQuantity(card), grid };
   }
 
+  function packResults(list: HTMLElement | null) {
+    if (!list && !compactList) return;
+    if (list !== compactList) {
+      compactList?.removeAttribute('data-ozr-packed');
+      compactList = list;
+      list?.setAttribute('data-ozr-packed', '');
+    }
+    const batches = new Set<HTMLElement>();
+    for (const grid of list?.querySelectorAll(GRID) ?? []) {
+      const batch = grid.closest<HTMLElement>('[data-index]');
+      const index = batch?.dataset.index;
+      if (!batch || !list?.contains(batch) || !index || !/^\d{1,9}$/.test(index)) continue;
+      if (batch.style.getPropertyValue(BATCH_ORDER) !== index) batch.style.setProperty(BATCH_ORDER, index);
+      batches.add(batch);
+    }
+    for (const batch of orderedBatches) if (!batches.has(batch)) batch.style.removeProperty(BATCH_ORDER);
+    orderedBatches = batches;
+  }
+
   function apply() {
     const [lo = 0, hi = 5, min = 0, max = Infinity] = values.map(parse);
     const rated = panels.size > 0 && (lo > 0 || hi < 5);
@@ -520,6 +552,7 @@
       const text = 'Среди загруженных товаров нет подходящих под фильтры. Измените фильтры или прокрутите ниже, чтобы загрузить ещё.';
       if (empty.textContent !== text) empty.textContent = text;
     }
+    packResults(eatSoon ? activeRoot?.querySelector<HTMLElement>(PAGED_RESULTS) ?? null : null);
   }
 
   function scan(scope: ParentNode, selector: string, visit: (element: HTMLElement) => void) {
@@ -627,6 +660,7 @@
     deliveryPanels.clear();
     for (const card of cards.keys()) card.removeAttribute('data-ozr-hidden');
     cards.clear();
+    packResults(null);
     knownDelivery.clear();
     pendingCart.clear();
     for (const timer of cartTimers.values()) clearTimeout(timer);
@@ -648,7 +682,7 @@
     if (activeRoot !== root) {
       stop(true);
       activeRoot = root;
-      structureObserver.observe(root, { childList: true, subtree: true, attributeFilter: ['data-widget', 'class', 'hidden', 'aria-hidden'] });
+      structureObserver.observe(root, { childList: true, subtree: true, attributeFilter: ['data-widget', 'data-index', 'class', 'hidden', 'aria-hidden'] });
       observeWidgets();
     }
     observeRoots();

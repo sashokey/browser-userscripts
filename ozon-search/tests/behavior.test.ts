@@ -394,6 +394,49 @@ for (const artifact of artifacts) {
   const readyMeals = '/category/supermarket-gotovye-blyuda-9521000/?miniapp=supermarket';
   const badge = '<section><div title="Съешьте скорее">Съешьте скорее</div></section>';
 
+  void test(`${artifact}: packs ready meals from separate virtual batches into the same grid`, () => {
+    const marked = (id: string) => product(id, '4.8', '200').replace('</a>', badge + '</a>');
+    const tiles = (html: string) => `<div data-widget="tileGridDesktop"><div style="display:grid">${html}</div></div>`;
+    const batch = (index: number, html: string) => `<div id="batch-${index}" style="position:absolute;transform:translateY(400px)"><div data-index="${index}"><div>${tiles(html)}</div></div></div>`;
+    const paginator = `<div data-widget="infiniteVirtualPaginator"><div id="contentScrollPaginator"><div><div>${tiles(marked('card201'))}</div></div><div id="virtual-pages" style="min-height:800px"><div style="position:absolute"><div data-index="0"><div><div id="page-separator" data-widget="separator" style="height:12px"></div></div></div></div>${batch(3, marked('card203'))}${batch(1, marked('card202') + product('card205', '4.5', '100'))}</div><div id="paginator-footer"><div role="status">Loading more</div></div></div></div>`;
+
+    return withListing(artifact, async dom => {
+      const original = await dom.find('#card202').element();
+      const parent = original.parentElement;
+      const switchControl = dom.control('switch', 'Съешьте скорее');
+      await switchControl.setChecked(true);
+      await visibleCards(dom, ['card201', 'card203', 'card202']);
+      assert.deepEqual(await dom.evaluate(() => {
+        const display = (selector: string) => {
+          const node = document.querySelector(selector);
+          return node && getComputedStyle(node).display;
+        };
+        const card = document.getElementById('card202');
+        const path = [];
+        for (let node = card?.parentElement; node && node.id !== 'contentScrollPaginator'; node = node.parentElement) {
+          path.push(getComputedStyle(node).display);
+        }
+        return [display('#contentScrollPaginator'), path, display('#page-separator'), display('#paginator-footer')];
+      }), ['grid', ['contents', 'contents', 'contents', 'contents', 'contents', 'contents'], 'none', 'block']);
+      assert.equal(await dom.find('#batch-1 [data-index]').evaluate(node => node.style.getPropertyValue('--ozr-batch-index')), '1');
+      assert.equal(await dom.find('#batch-3 [data-index]').evaluate(node => node.style.getPropertyValue('--ozr-batch-index')), '3');
+      assert.equal(await dom.find('#card202').element(), original);
+      assert.equal(original.parentElement, parent);
+
+      await dom.find('#virtual-pages').evaluate((node, html) => node.insertAdjacentHTML('beforeend', html), batch(5, marked('card204')));
+      await visibleCards(dom, ['card201', 'card203', 'card202', 'card204']);
+      assert.equal(await dom.find('#batch-5').evaluate(node => getComputedStyle(node).display), 'contents');
+      await dom.find('#batch-5 [data-index]').evaluate(node => { node.dataset.index = '2'; });
+      await dom.until(() => document.querySelector<HTMLElement>('#batch-5 [data-index]')?.style.getPropertyValue('--ozr-batch-index') === '2');
+
+      await switchControl.setChecked(false);
+      await visibleCards(dom, ['card201', 'card203', 'card202', 'card205', 'card204']);
+      assert.equal(await dom.find('#contentScrollPaginator').evaluate(node => getComputedStyle(node).display), 'block');
+      assert.equal(await dom.find('#batch-5 [data-index]').evaluate(node => node.style.getPropertyValue('--ozr-batch-index')), '');
+      assert.equal(await dom.find('#page-separator').evaluate(node => getComputedStyle(node).display), 'block');
+    }, { path: readyMeals, prepare: dom => dom.find('[data-widget="tileGridDesktop"]').evaluate((node, html) => { node.outerHTML = html; }, paginator) });
+  });
+
   void test(`${artifact}: uses the sidebar filter spacing between Fresh switches`, () => withListing(artifact, async dom => {
     await dom.control('switch', 'Съешьте скорее').waitFor();
     assert.deepEqual(await dom.evaluate(() => {
