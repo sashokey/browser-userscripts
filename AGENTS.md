@@ -7,14 +7,14 @@
 
 ## Build and local tests
 
-Run commands from each affected script directory. Each directory owns its npm lockfile and uses strict TypeScript, esbuild and Terser.
+Run commands from each affected script directory. Each directory owns its npm lockfile and uses esbuild and Terser.
 
 ```sh
 npm ci --ignore-scripts
 npm run check
 ```
 
-After script source changes, regenerate the distribution with `npm run build`, then rerun `npm run check`. Exercise the readable and distributed builds with the same fixtures.
+After script source changes, regenerate the distribution with `npm run build`, then rerun `npm run check`.
 
 ## CI
 
@@ -22,14 +22,13 @@ After script source changes, regenerate the distribution with `npm run build`, t
 - `.github/workflows/skip-twitch-muted-segments.yml` checks syntax, lint, types, reproducibility, seekbar and playback behavior, and sensitivity to paused playback and channel recording regressions.
 - `.github/workflows/youtube-tools.yml` checks types, lint, reproducibility, desktop and mobile YouTube behavior, and YouTube Music playback, library and lyrics. Each workflow runs its package’s fixture-based suite.
 
-Each workflow runs on pushes and pull requests and supports `workflow_dispatch`. Run commands from script directory and use its lockfile for caching. Verify every workflow for published commit SHA.
+Each workflow runs on pushes and pull requests and supports `workflow_dispatch`. Run commands from script directory and use its lockfile for caching.
 
 ## Maintenance
 
-- Each `*.src.ts` and its imports are source of truth. Regenerate corresponding `*.user.js` with `npm run build`. Keep single classic script, matching metadata and reproducible bytes. Commit generated file for direct installation.
-- Use single positive integer `@version` (`1`, `2`, `3`, …). Start each new script at `1` and increment by one whenever distributed code or metadata changes.
+- Each `*.src.ts` and its imports are the source of truth. Commit the generated `*.user.js` for direct installation.
 - Point each script's README installation link, `@updateURL` and `@downloadURL` to same raw file in `master` so published Git tags can advance independently of update URLs. Keep `@name` and `@namespace` stable to preserve installed identity.
-- Use root GPL-3.0 `LICENSE` for project code and preserve mandatory third-party notices. Keep root `README.md` and `AGENTS.md` as only repository Markdown files. Update guide when project rules, behavior or verification procedures change.
+- Use root GPL-3.0 `LICENSE` for project code and preserve mandatory third-party notices. Keep root `README.md` and `AGENTS.md` as only repository Markdown files.
 - Ozon uses Navigation API events to reset filters on URL changes. Cover back/forward navigation and SPA transitions rendering a listing in browsers without the API.
 - Twitch uses committed recording identifier from player and seekbar in page context when available. Cover transitions where media and new seekbar arrive at different times. Apply muted ranges only once both refer to new recording.
 
@@ -37,7 +36,6 @@ Each workflow runs on pushes and pull requests and supports `workflow_dispatch`.
 
 Assert these behaviors using local fixtures and deterministic mocks for errors, timing, layout, playback and network races.
 
-- **Distribution.** Check that source and distribution metadata match and the committed distribution is byte-reproducible.
 - **Ozon.** Verify rating and review-count ranges below native price filter apply to existing and newly loaded cards. In Ozon Fresh, verify **За 30 минут** keeps only marked cards within both ranges. Cover resets after search/category changes and preserve native cart delivery controls.
 - **Twitch.** Cover `/videos/ID` and `/CHANNEL/video/ID`. Verify seeking into muted range preserves position while paused, resume skips that range and adjacent muted segments, and seeks outside muted ranges preserve requested position.
 - **YouTube.** On desktop and mobile, verify thumbnail feedback shows YouTube confirmation with **Undo**. Cover **Watched videos** for fully and partially watched videos on Home and channel pages. Verify **Audio only** requests audio-only playback on the next load and disabling restores native video request parameters. Cover playlist end and navigation by **Next**, **Previous** and playlist item.
@@ -48,6 +46,5 @@ Assert these behaviors using local fixtures and deterministic mocks for errors, 
 
 ## Release
 
-1. Verify all three workflows passed for published `master` commit and release files match the checked distributions.
-2. Use `v1` for first GitHub release and tag. Increment `N` by one each subsequent release, including fixes and prereleases. Use same `vN` for title and tag. Each userscript has its own `@version` sequence.
-3. Tag verified commit. Describe changes since previous release. For installable assets, use verified userscript bytes and include `vN` in filenames. Verify tag, publication status and asset links on GitHub.
+1. Require all three workflows to pass on the same `master` commit.
+2. Use the checked `.user.js` distributions as release assets. Each userscript has its own `@version` sequence.
