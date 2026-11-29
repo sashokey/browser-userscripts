@@ -228,14 +228,22 @@ for (const artifact of artifacts) {
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
   }, { path: '/category/example-123/?text=A' }));
 
-  void test(`${artifact}: releases reserved height when a grid becomes empty`, () => withListing(artifact, async dom => {
+  void test(`${artifact}: keeps filtered product grids at their natural height`, () => withListing(artifact, async dom => {
+    const gridMinHeights = () => dom.evaluate(() => Array.from(document.querySelectorAll('[data-widget="tileGridDesktop"]'), grid => getComputedStyle(grid).minHeight));
+    const naturalHeights = await gridMinHeights();
+    assert.equal(naturalHeights.length, 2);
     await input(dom, 'Оценка от', '4.9');
     await visibleCards(dom, ['card104']);
-    const grid = dom.find('[data-widget="tileGridDesktop"]');
-    assert.equal(await grid.attribute('data-ozr-grid'), '');
-    await grid.evaluate(element => element.replaceChildren());
-    await dom.until(() => !document.querySelector('[data-widget="tileGridDesktop"]')?.hasAttribute('data-ozr-grid'));
-  }));
+    assert.deepEqual(await gridMinHeights(), naturalHeights);
+    await input(dom, 'Оценка от', '');
+    await visibleCards(dom, ['card106', 'card101', 'card102', 'card103', 'card104', 'card105']);
+    assert.deepEqual(await gridMinHeights(), naturalHeights);
+  }, { prepare: dom => dom.find('[data-widget="tileGridDesktop"]').evaluate((grid, html) => {
+    const earlierGrid = document.createElement('div');
+    earlierGrid.dataset.widget = 'tileGridDesktop';
+    earlierGrid.innerHTML = html;
+    grid.before(earlierGrid);
+  }, product('card106', '4.1', '100')) }));
 
   void test(`${artifact}: applies the pending range after native price replacement`, () => withListing(artifact, async dom => {
     await dom.control('spinbutton', 'Оценка от').fill('4.9');
@@ -385,6 +393,17 @@ for (const artifact of artifacts) {
 
   const readyMeals = '/category/supermarket-gotovye-blyuda-9521000/?miniapp=supermarket';
   const badge = '<section><div title="Съешьте скорее">Съешьте скорее</div></section>';
+
+  void test(`${artifact}: uses the sidebar filter spacing between Fresh switches`, () => withListing(artifact, async dom => {
+    await dom.control('switch', 'Съешьте скорее').waitFor();
+    assert.deepEqual(await dom.evaluate(() => {
+      const root = document.querySelector('[data-ozr-delivery]');
+      const first = root?.firstElementChild;
+      const second = first?.nextElementSibling;
+      if (!root || !first || !second) throw new Error('Missing Fresh switches');
+      return [getComputedStyle(first).marginTop, getComputedStyle(second).marginTop, getComputedStyle(root).marginBottom];
+    }), ['0px', '24px', '24px']);
+  }, { path: readyMeals }));
 
   void test(`${artifact}: filters ready meals by the exact eat soon badge`, () => withListing(artifact, async dom => {
     const eatSoon = dom.control('switch', 'Съешьте скорее');

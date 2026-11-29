@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      3
+// @version      4
 // @description  Violentmonkey: adds rating and review ranges, 30-minute delivery and Eat Soon filters. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -47,8 +47,8 @@
   }
   const deliveryPanels = new Map<HTMLElement, { anchor: HTMLElement; input: HTMLInputElement; eatSoon: HTMLInputElement | null }>();
   const cartTimers = new Map<string, number>();
-  const knownDelivery = new Map<string, boolean>(), pendingCart = new Map<string, number>(), measureGrids = new Set<HTMLElement>();
-  const panels = new Map<HTMLElement, Panel>(), cards = new Map<HTMLElement, Metrics>(), grids = new Set<HTMLElement>(), dirty = new Set<ParentNode>([document]);
+  const knownDelivery = new Map<string, boolean>(), pendingCart = new Map<string, number>();
+  const panels = new Map<HTMLElement, Panel>(), cards = new Map<HTMLElement, Metrics>(), dirty = new Set<ParentNode>([document]);
   let context: string | undefined;
   let values = ['', '5', '', ''];
   let draft: { offset: number; values: string[]; due?: number } | null = null;
@@ -62,7 +62,6 @@
   style.id = ID + '-style';
   style.textContent = `
     [data-ozr-hidden]{display:none!important}
-    [data-ozr-grid]{min-height:var(--ozr-height)!important}
     [data-ozr] [data-ozr-range]{margin-bottom:0}
     [data-ozr] [data-ozr-field] p{display:block;pointer-events:none}
     [data-ozr] [data-ozr-field][data-ozr-focus]{outline:1px solid var(--bgActionPrimary,#005bff)}
@@ -74,6 +73,7 @@
     [data-ozr-empty][hidden]{display:none}
     [data-ozr-delivery]{display:block;box-sizing:border-box;flex:0 0 100%;width:100%;min-width:0;margin:0 0 24px;color:var(--ozTextPrimary,#001a34);font:inherit}
     [data-ozr-delivery] label{display:flex;box-sizing:border-box;align-items:center;justify-content:space-between;gap:16px;width:100%;margin:0;padding:0;position:relative;cursor:pointer;min-height:32px;color:inherit;font-family:inherit;font-size:16px;line-height:20px;font-weight:600}
+    [data-ozr-delivery] label + label{margin-top:24px}
     [data-ozr-delivery] input{position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;height:28px;margin:0;opacity:0;cursor:pointer}
     [data-ozr-switch]{display:block;box-sizing:content-box;flex:0 0 44px;width:44px;height:28px;margin:2px 0;border-radius:16px;background:var(--graphicNeutral,#dfe5ef);pointer-events:none}
     [data-ozr-switch]::after{content:"";display:block;width:24px;height:24px;margin:2px;border-radius:50%;background:#fff}
@@ -498,36 +498,13 @@
     const delivery = freshOnly && isFresh() && deliveryPanels.size > 0;
     const eatSoon = eatSoonOnly && deliveryPanels.size > 0;
     const active = rated || reviewed || delivery || eatSoon;
-    const heights = new Map<HTMLElement, number>();
-    const populated = new Set<HTMLElement>();
-    for (const [card, { grid }] of cards) {
-      if (!card.isConnected || !card.matches(CARD)) { card.removeAttribute('data-ozr-hidden'); cards.delete(card); measureGrids.add(grid); continue; }
-      populated.add(grid);
-      if (active && (!grids.has(grid) || measureGrids.has(grid))) heights.set(grid, 0);
-    }
-    for (const grid of grids) {
-      if (!active || !populated.has(grid)) {
-        grid.removeAttribute('data-ozr-grid');
-        grid.style.removeProperty('--ozr-height');
-        grids.delete(grid);
-      }
-    }
-    for (const [card, { grid }] of cards) {
-      if (heights.has(grid)) card.removeAttribute('data-ozr-hidden');
-    }
-    for (const grid of heights.keys()) {
-      grid.removeAttribute('data-ozr-grid');
-      grid.style.removeProperty('--ozr-height');
-      heights.set(grid, Math.ceil(grid.getBoundingClientRect().height));
-    }
-    for (const [grid, height] of heights) {
-      grid.style.setProperty('--ozr-height', height + 'px');
-      grid.setAttribute('data-ozr-grid', '');
-      grids.add(grid);
-    }
     let shown = 0, total = 0, first: HTMLElement | undefined;
-    measureGrids.clear();
     for (const [card, { rating, reviews, key, delivery: label, eatSoon: hasBadge, quantity, grid }] of cards) {
+      if (!card.isConnected || !card.matches(CARD)) {
+        card.removeAttribute('data-ozr-hidden');
+        cards.delete(card);
+        continue;
+      }
       const fast = label === true || label === null && knownDelivery.get(key) === true && (quantity || (pendingCart.get(key) || 0) > Date.now());
       const hide = delivery && !fast || eatSoon && !hasBadge || rated && !(rating >= lo && rating <= hi) || reviewed && !(reviews >= min && reviews <= max);
       if (card.hasAttribute('data-ozr-hidden') !== hide) card.toggleAttribute('data-ozr-hidden', hide);
@@ -564,13 +541,8 @@
       if (scope instanceof Node && scope !== document && !scope.isConnected) continue;
       scan(scope, PRICE, mount);
       scan(scope, CARD, card => {
-        const previous = cards.get(card), next = metrics(card);
-        if (!next) return;
-        if (!previous || previous.grid !== next.grid) {
-          measureGrids.add(next.grid);
-          if (previous) measureGrids.add(previous.grid);
-        }
-        cards.set(card, next);
+        const next = metrics(card);
+        if (next) cards.set(card, next);
       });
     }
     dirty.clear();
@@ -655,9 +627,6 @@
     deliveryPanels.clear();
     for (const card of cards.keys()) card.removeAttribute('data-ozr-hidden');
     cards.clear();
-    for (const grid of grids) { grid.removeAttribute('data-ozr-grid'); grid.style.removeProperty('--ozr-height'); }
-    grids.clear();
-    measureGrids.clear();
     knownDelivery.clear();
     pendingCart.clear();
     for (const timer of cartTimers.values()) clearTimeout(timer);
@@ -687,9 +656,7 @@
   }
 
   addEventListener('resize', () => {
-    if (!activeRoot) return;
-    for (const grid of grids) measureGrids.add(grid);
-    schedule(activeRoot);
+    if (activeRoot) schedule(activeRoot);
   });
   let lastUrl = location.href;
   const navigate = () => {
