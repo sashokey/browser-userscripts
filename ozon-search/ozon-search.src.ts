@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      2
-// @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery switch for Ozon Fresh. Filters loaded and newly loaded products.
+// @version      3
+// @description  Violentmonkey: adds rating and review ranges, 30-minute delivery and Eat Soon filters. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
 // @run-at       document-idle
@@ -23,6 +23,10 @@
   const FILTERS = '[data-widget="filtersDesktop"]';
   const SEARCH = '[data-widget="searchBarDesktop"]';
   const FRESH_FLAG = '[title="Ozon fresh"]';
+  const READY_MEALS = '/category/supermarket-gotovye-blyuda-9521000/';
+  const PRODUCT_LINK = 'a[href*="/product/"]';
+  const EAT_SOON = 'Съешьте скорее';
+  const EAT_SOON_BADGE = `${PRODUCT_LINK} [title="${EAT_SOON}"]`;
   const WIDGETS = [FILTERS, GRID, SEARCH].join(', ');
   interface Panel {
     root: HTMLElement;
@@ -37,10 +41,11 @@
     reviews: number;
     key: string;
     delivery: boolean | null;
+    eatSoon: boolean;
     quantity: boolean;
     grid: HTMLElement;
   }
-  const deliveryPanels = new Map<HTMLElement, { anchor: HTMLElement; input: HTMLInputElement }>();
+  const deliveryPanels = new Map<HTMLElement, { anchor: HTMLElement; input: HTMLInputElement; eatSoon: HTMLInputElement | null }>();
   const cartTimers = new Map<string, number>();
   const knownDelivery = new Map<string, boolean>(), pendingCart = new Map<string, number>(), measureGrids = new Set<HTMLElement>();
   const panels = new Map<HTMLElement, Panel>(), cards = new Map<HTMLElement, Metrics>(), grids = new Set<HTMLElement>(), dirty = new Set<ParentNode>([document]);
@@ -51,7 +56,7 @@
   let frame = 0, timer: number | undefined, serial = 0;
   let activeRoot: HTMLElement | null = null;
   let routeRoot: HTMLElement | null = null;
-  let freshOnly = false;
+  let freshOnly = false, eatSoonOnly = false;
   try { freshOnly = sessionStorage.getItem(ID + '-fresh-only') === 'true'; } catch {}
   const style = document.createElement('style');
   style.id = ID + '-style';
@@ -104,6 +109,23 @@
       || !!document.querySelector(SEARCH + ' ' + FRESH_FLAG);
   }
 
+  function appendSwitch(root: HTMLElement, text: string, checked: boolean, tooltip?: string) {
+    const label = document.createElement('label');
+    const title = document.createElement('span');
+    title.textContent = text;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('role', 'switch');
+    input.checked = checked;
+    const track = document.createElement('span');
+    track.dataset.ozrSwitch = '';
+    track.setAttribute('aria-hidden', 'true');
+    if (tooltip) label.title = tooltip;
+    label.append(title, input, track);
+    root.append(label);
+    return input;
+  }
+
   function mountDelivery() {
     const anchors = new Map<HTMLElement, boolean>();
     if (isFresh()) {
@@ -117,38 +139,34 @@
       if (!root.isConnected || prepend === undefined) {
         root.remove();
         deliveryPanels.delete(root);
-      } else if (root !== (prepend ? panel.anchor.firstElementChild : panel.anchor.nextElementSibling)) {
-        const focused = document.activeElement === panel.input;
+        continue;
+      }
+      if (root !== (prepend ? panel.anchor.firstElementChild : panel.anchor.nextElementSibling)) {
+        const focused = document.activeElement;
         if (prepend) panel.anchor.prepend(root);
         else panel.anchor.after(root);
-        if (focused) panel.input.focus({ preventScroll: true });
+        if (focused instanceof HTMLInputElement && root.contains(focused)) focused.focus({ preventScroll: true });
       }
+      if (panel.eatSoon) panel.eatSoon.checked = eatSoonOnly;
     }
     for (const [anchor, prepend] of anchors) {
       if ([...deliveryPanels.values()].some(p => p.anchor === anchor)) continue;
       const root = document.createElement('div');
       root.dataset.ozr = '';
       root.dataset.ozrDelivery = '';
-      const label = document.createElement('label');
-      const title = document.createElement('span');
-      title.textContent = 'За 30 минут';
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.setAttribute('role', 'switch');
-      input.checked = freshOnly;
-      const track = document.createElement('span');
-      track.dataset.ozrSwitch = '';
-      track.setAttribute('aria-hidden', 'true');
-      label.title = 'Показывать только товары с меткой «За 30 минут». Итоговые доставки определяет Ozon в корзине.';
-      label.append(title, input, track);
-      root.append(label);
+      const input = appendSwitch(root, 'За 30 минут', freshOnly, 'Показывать только товары с меткой «За 30 минут». Итоговые доставки определяет Ozon в корзине.');
       input.addEventListener('change', () => {
         freshOnly = input.checked;
         try { sessionStorage.setItem(ID + '-fresh-only', String(freshOnly)); } catch {}
         for (const panel of deliveryPanels.values()) panel.input.checked = freshOnly;
         schedule(document);
       });
-      deliveryPanels.set(root, { anchor, input });
+      const eatSoon = location.pathname === READY_MEALS ? appendSwitch(root, EAT_SOON, eatSoonOnly) : null;
+      eatSoon?.addEventListener('change', () => {
+        eatSoonOnly = eatSoon.checked;
+        schedule(document);
+      });
+      deliveryPanels.set(root, { anchor, input, eatSoon });
       if (prepend) anchor.prepend(root);
       else anchor.after(root);
     }
@@ -159,7 +177,7 @@
   }
 
   function productKey(card: HTMLElement) {
-    const link = card.querySelector('a[href*="/product/"]');
+    const link = card.querySelector(PRODUCT_LINK);
     if (!link) return '';
     try { return new URL(link.getAttribute('href') ?? '', location.href).pathname.match(/\/product\/(?:[^/]*-)?(\d+)\/?$/)?.[1] || ''; } catch { return ''; }
   }
@@ -222,6 +240,7 @@
     if (context === next) return;
     const initial = context === undefined;
     context = next;
+    eatSoonOnly = false;
     knownDelivery.clear();
     pendingCart.clear();
     for (const timer of cartTimers.values()) clearTimeout(timer);
@@ -468,7 +487,8 @@
     if (!grid) return null;
     const key = productKey(card), delivery = deliveryLabel(card);
     if (key && delivery !== null) knownDelivery.set(key, delivery);
-    return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, quantity: hasQuantity(card), grid };
+    const eatSoon = location.pathname === READY_MEALS && card.querySelector(EAT_SOON_BADGE) !== null;
+    return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, eatSoon, quantity: hasQuantity(card), grid };
   }
 
   function apply() {
@@ -476,7 +496,8 @@
     const rated = panels.size > 0 && (lo > 0 || hi < 5);
     const reviewed = panels.size > 0 && (min > 0 || max < Infinity);
     const delivery = freshOnly && isFresh() && deliveryPanels.size > 0;
-    const active = rated || reviewed || delivery;
+    const eatSoon = eatSoonOnly && deliveryPanels.size > 0;
+    const active = rated || reviewed || delivery || eatSoon;
     const heights = new Map<HTMLElement, number>();
     const populated = new Set<HTMLElement>();
     for (const [card, { grid }] of cards) {
@@ -506,9 +527,9 @@
     }
     let shown = 0, total = 0, first: HTMLElement | undefined;
     measureGrids.clear();
-    for (const [card, { rating, reviews, key, delivery: label, quantity, grid }] of cards) {
+    for (const [card, { rating, reviews, key, delivery: label, eatSoon: hasBadge, quantity, grid }] of cards) {
       const fast = label === true || label === null && knownDelivery.get(key) === true && (quantity || (pendingCart.get(key) || 0) > Date.now());
-      const hide = delivery && !fast || rated && !(rating >= lo && rating <= hi) || reviewed && !(reviews >= min && reviews <= max);
+      const hide = delivery && !fast || eatSoon && !hasBadge || rated && !(rating >= lo && rating <= hi) || reviewed && !(reviews >= min && reviews <= max);
       if (card.hasAttribute('data-ozr-hidden') !== hide) card.toggleAttribute('data-ozr-hidden', hide);
       if (active) {
         total++;

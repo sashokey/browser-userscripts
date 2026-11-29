@@ -383,6 +383,49 @@ for (const artifact of artifacts) {
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
   }, { path: '/category/supermarket-25000/' }));
 
+  const readyMeals = '/category/supermarket-gotovye-blyuda-9521000/?miniapp=supermarket';
+  const badge = '<section><div title="Съешьте скорее">Съешьте скорее</div></section>';
+
+  void test(`${artifact}: filters ready meals by the exact eat soon badge`, () => withListing(artifact, async dom => {
+    const eatSoon = dom.control('switch', 'Съешьте скорее');
+    assert.equal((await eatSoon.input()).checked, false);
+    assert.deepEqual(await dom.evaluate(() => Array.from(document.querySelectorAll('input[role="switch"]'), input => input.closest('label')?.textContent)), ['За 30 минут', 'Съешьте скорее']);
+    await visibleCards(dom, ['card106', 'card107', 'card108', 'card109']);
+    await eatSoon.setChecked(true);
+    await visibleCards(dom, ['card106', 'card107']);
+    await dom.control('switch', 'За 30 минут').setChecked(true);
+    await visibleCards(dom, ['card106']);
+    await dom.control('switch', 'За 30 минут').setChecked(false);
+
+    await dom.find('[data-widget="tileGridDesktop"]').evaluate((grid, html) => grid.insertAdjacentHTML('beforeend', html), product('card110', '4.6', '50').replace('</a>', badge + '</a>') + product('card111', '4.7', '40'));
+    await visibleCards(dom, ['card106', 'card107', 'card110']);
+    await dom.find('#card106 [title]').evaluate(label => label.removeAttribute('title'));
+    await visibleCards(dom, ['card107', 'card110']);
+
+    await dom.find('[data-widget="filtersDesktop"]').evaluate((widget, html) => { widget.innerHTML = html; }, priceFilter);
+    assert.equal((await eatSoon.input()).checked, true);
+    await eatSoon.setChecked(false);
+    await visibleCards(dom, ['card106', 'card107', 'card108', 'card109', 'card110', 'card111']);
+  }, {
+    path: readyMeals,
+    products: product('card106', '4.8', '200').replace('</a>', badge + '</a>')
+      + product('card107', '4.8', '300', 'Завтра').replace('</a>', badge + '</a>')
+      + product('card108', '4.8', '400').replace('</a>', '<span>Съешьте скорее</span></a>')
+      + product('card109', '4.8', '500').replace('</a>', '</a>' + badge)
+  }));
+
+  void test(`${artifact}: resets the eat soon switch when leaving ready meals`, () => withListing(artifact, async dom => {
+    const eatSoon = dom.control('switch', 'Съешьте скорее');
+    await eatSoon.setChecked(true);
+    await visibleCards(dom, []);
+    await dom.evaluate(() => history.pushState({}, '', '/category/supermarket-25000/'));
+    await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
+    assert.equal(eatSoon.count(), 0);
+    await dom.control('switch', 'За 30 минут').waitFor();
+    await dom.evaluate(path => history.pushState({}, '', path), readyMeals);
+    assert.equal((await eatSoon.input()).checked, false);
+  }, { path: readyMeals }));
+
   void test(`${artifact}: combines Fresh delivery with the selected rating and review ranges`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '5');
     await input(dom, 'Отзывы от', '20000');
