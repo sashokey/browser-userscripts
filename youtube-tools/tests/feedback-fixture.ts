@@ -21,6 +21,7 @@ export type Menu = {
   conflictingRow?: boolean;
   noNativeClose?: boolean;
   nativeNoop?: boolean;
+  deferredClose?: boolean;
 };
 
 export function card(
@@ -48,6 +49,7 @@ export function installNativeMenu({
   conflictingRow,
   noNativeClose,
   nativeNoop,
+  deferredClose,
 }: Required<Menu>): void {
   const mobile = location.hostname === "m.youtube.com";
   const openers = new WeakMap<Element, () => void>();
@@ -100,7 +102,14 @@ export function installNativeMenu({
       );
       const open = (): void => {
         const menu = document.createElement("yt-sheet-view-model");
-        const dropdown = document.createElement("tp-yt-iron-dropdown");
+        const sheet = mobile && deferredClose;
+        const dropdown = document.createElement(
+          sheet ? "bottom-sheet-container" : "tp-yt-iron-dropdown",
+        );
+        if (sheet) {
+          dropdown.setAttribute("role", "dialog");
+          dropdown.append(document.createElement("ytw-scrim"));
+        }
         menu.setAttribute("role", "menu");
         menu.dataset["owner"] = card.id;
         if (linkToCard && !mobile)
@@ -159,7 +168,11 @@ export function installNativeMenu({
               ),
             );
             card.replaceChildren(undo);
-            close();
+            if (deferredClose)
+              card.addEventListener("fixture-complete-native-close", close, {
+                once: true,
+              });
+            else close();
           });
         }
         if (noNativeClose) document.body.append(menu);

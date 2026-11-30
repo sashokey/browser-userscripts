@@ -41,6 +41,8 @@ const loaderContainer = ".ytdVideoPreviewLoaderVideoPreviewContainer";
 const previewContainer = `${previewTag},ytd-video-preview-loader,${loaderContainer}`;
 const previewControls = "ytm-mute-button,ytm-closed-captioning-button";
 const keyboardAttribute = "data-ytt-feedback-keyboard";
+const menuMask = "data-ytt-feedback-menu";
+const menuTimeout = 1600;
 const triggerSelector =
   '.ytLockupMetadataViewModelMenuButton button,ytd-menu-renderer button,ytm-menu button,#menu button,button[aria-label="Action menu"]';
 const legacyMenu = "div#menu.menu-container:has(>.menu-content[role=dialog])";
@@ -112,7 +114,7 @@ const styles = `
   button.ytt-action:focus-visible{outline:2px solid var(--yt-spec-static-white,#fff);outline-offset:2px;box-shadow:0 0 0 2px #171717}
   .ytt-action svg{width:24px;height:24px;fill:currentColor;stroke:#171717;stroke-width:1.5px;stroke-linejoin:round;paint-order:stroke fill;pointer-events:none}
   .ytt-action[data-unavailable]::after{content:attr(title);position:absolute;inset-inline-end:calc(100% + 6px);padding:4px 8px;border-radius:4px;background:var(--yt-spec-tooltip-background,#212121);color:#fff;font:400 12px Roboto,Arial,sans-serif;white-space:nowrap}
-  [data-ytt-feedback-menu]{opacity:0!important;pointer-events:none!important}
+  [${menuMask}]{opacity:0!important;pointer-events:none!important}
 `;
 
 function normalize(text: string): string {
@@ -385,18 +387,23 @@ function waitForMenuAction(
   signal: AbortSignal,
   ownedMenus: () => Element[],
   selectedEntry: (menu: Element) => HTMLElement | undefined,
-): Promise<{ popup: Element | undefined; entry: HTMLElement | undefined }> {
+): Promise<{
+  popup: Element | undefined;
+  entry: HTMLElement | undefined;
+  surface: Element | undefined;
+}> {
   return new Promise((resolve) => {
     let popup: Element | undefined;
+    let surface: Element | undefined;
     const changes = new MutationObserver(check);
-    const timer = window.setTimeout(() => finish(), 1600);
+    const timer = window.setTimeout(() => finish(), menuTimeout);
 
     function finish(entry?: HTMLElement): void {
       window.clearTimeout(timer);
       changes.disconnect();
       signal.removeEventListener("abort", cancel);
       document.removeEventListener("transitionend", check, true);
-      resolve({ popup, entry });
+      resolve({ popup, entry, surface });
     }
 
     function cancel(): void {
@@ -416,7 +423,11 @@ function waitForMenuAction(
       }
       if (!popup && owned.length === 1 && open) {
         popup = open;
-        popup.setAttribute("data-ytt-feedback-menu", "");
+        surface = exclusiveParent(
+          open,
+          `bottom-sheet-container,${legacyMenu},tp-yt-iron-dropdown`,
+        ) ?? open;
+        surface.setAttribute(menuMask, "");
       }
       if (!popup) return;
       const entry = selectedEntry(popup);
@@ -445,6 +456,35 @@ function waitForMenuAction(
   });
 }
 
+function waitForMenuClose(surface: Element): Promise<void> {
+  if (!surface.isConnected || !visible(surface)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const changes = new MutationObserver(check);
+    const timer = window.setTimeout(finish, menuTimeout);
+    const animationEvents = ["transitionend", "animationend"];
+    function check(): void {
+      if (!surface.isConnected || !visible(surface)) finish();
+    }
+    function finish(): void {
+      window.clearTimeout(timer);
+      changes.disconnect();
+      for (const type of animationEvents)
+        surface.removeEventListener(type, check, true);
+      resolve();
+    }
+    for (const type of animationEvents)
+      surface.addEventListener(type, check, true);
+    changes.observe(surface, {
+      attributes: true,
+      attributeFilter: ["hidden", "class", "style", "aria-hidden", "opened"],
+      childList: true,
+      subtree: true,
+    });
+    const parent = surface.parentElement;
+    if (parent) changes.observe(parent, { childList: true });
+  });
+}
+
 function waitForFeedbackResult(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const timer = window.setTimeout(finish, 2400);
@@ -458,17 +498,16 @@ function waitForFeedbackResult(signal: AbortSignal): Promise<void> {
   });
 }
 
-function close(menu: Element): void {
-  const visible = openMenus();
-  function exclusiveParent(selector: string): Element | null {
-    const parent = menu.closest(selector);
-    return parent &&
-      !visible.some((popup) => popup !== menu && parent.contains(popup))
-      ? parent
-      : null;
-  }
+function exclusiveParent(menu: Element, selector: string): Element | null {
+  const parent = menu.closest(selector);
+  return parent &&
+    !openMenus().some((popup) => popup !== menu && parent.contains(popup))
+    ? parent
+    : null;
+}
 
-  const sheet = exclusiveParent(`bottom-sheet-container,${legacyMenu}`);
+function close(menu: Element): void {
+  const sheet = exclusiveParent(menu, `bottom-sheet-container,${legacyMenu}`);
   const button =
     sheet?.querySelector("button.close-button") ??
     sheet?.querySelector("button.ytWebScrimHiddenButton");
@@ -476,7 +515,7 @@ function close(menu: Element): void {
     button.click();
     return;
   }
-  const dropdown = exclusiveParent("tp-yt-iron-dropdown");
+  const dropdown = exclusiveParent(menu, "tp-yt-iron-dropdown");
   const dismiss = property(dropdown, "close");
   if (typeof dismiss === "function") Reflect.apply(dismiss, dropdown, []);
 }
@@ -1157,13 +1196,21 @@ export function feedback(): void {
           capture: true,
           signal: controller.signal,
         });
-      let menu: Element | undefined;
+      let maskedSurface: Element | undefined;
       let marker: MenuMarker | undefined;
-      function releaseMenu(): void {
-        menu?.removeAttribute("data-ytt-feedback-menu");
-        menu = undefined;
+      let closing = false;
+      async function releaseMenu(): Promise<void> {
         marker?.release();
         marker = undefined;
+        const surface = maskedSurface;
+        maskedSurface = undefined;
+        if (!surface) return;
+        if (closing) await waitForMenuClose(surface);
+        surface.removeAttribute(menuMask);
+      }
+      function closeOwned(menu: Element): void {
+        closing = true;
+        close(menu);
       }
       try {
         const identity = menuIdentity(trigger);
@@ -1193,17 +1240,17 @@ export function feedback(): void {
           )
             return entry;
         }
-        const { popup, entry } = await waitForMenuAction(
+        const { popup, entry, surface } = await waitForMenuAction(
           signal,
           ownedMenus,
           selectedEntry,
         );
-        menu = popup;
+        maskedSurface = surface;
         const samePage = sameRoute(current.route, popup);
         const stillValid = validTarget(current);
         if (!samePage || !stillValid || signal.aborted) {
           if (popup && samePage && !stillValid && ownedMenus().includes(popup))
-            close(popup);
+            closeOwned(popup);
           return;
         }
         refreshActions(item);
@@ -1215,12 +1262,13 @@ export function feedback(): void {
           !popup ||
           selectedEntry(popup) !== entry
         ) {
-          if (popup) close(popup);
+          if (popup) closeOwned(popup);
           if (!button.hidden) unavailable(button, action);
           return;
         }
+        closing = true;
         entry.click();
-        releaseMenu();
+        await releaseMenu();
         if (signal.aborted || !validTarget(current)) return;
         await waitForFeedbackResult(signal);
         if (
@@ -1231,8 +1279,8 @@ export function feedback(): void {
           unavailable(button, action);
       } finally {
         cancelOperation();
+        await releaseMenu();
         operation = undefined;
-        releaseMenu();
       }
     }
 

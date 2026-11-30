@@ -62,6 +62,7 @@ async function feedback(
         conflictingRow: menu.conflictingRow ?? false,
         noNativeClose: menu.noNativeClose ?? false,
         nativeNoop: menu.nativeNoop ?? false,
+        deferredClose: menu.deferredClose ?? false,
       });
       await run(fixture);
     },
@@ -113,6 +114,36 @@ for (const host of hosts) {
         { cards: alpha + beta },
       ));
   }
+
+  void test(`${host} keeps the native surface hidden during deferred close`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        (await action(fixture, "alpha", interest)).click();
+        const card = fixture.element("#alpha");
+        await fixture.until(() => card.dataset["nativeClicks"] === "1");
+        await fixture.settle();
+        const menu = fixture.element("[data-owner='alpha']");
+        const surface = menu.parentElement;
+        assert.ok(surface?.isConnected);
+        assert.equal(fixture.window.getComputedStyle(surface).opacity, "0");
+        const undo = fixture.element("#alpha button");
+        assert.equal(undo.textContent, "Undo");
+        assert.notEqual(fixture.window.getComputedStyle(undo).opacity, "0");
+
+        fixture.signal(card, "fixture-complete-native-close");
+        await fixture.until(
+          () => !surface.isConnected && !surface.hasAttribute("data-ytt-feedback-menu"),
+        );
+        undo.click();
+        await action(fixture, "alpha", interest);
+        fixture.element("#alpha .fixture-trigger").click();
+        const openedManually = fixture.element("[data-owner='alpha']").parentElement;
+        assert.ok(openedManually);
+        assert.notEqual(fixture.window.getComputedStyle(openedManually).opacity, "0");
+      },
+      { menu: { deferredClose: true } },
+    ));
 
   void test(`${host} rejects an unrelated menu while opening feedback`, () =>
     feedback(
