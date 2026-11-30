@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      5
-// @description  Violentmonkey: adds rating and review ranges, 30-minute delivery and Eat Soon filters. Filters loaded and newly loaded products.
+// @version      6
+// @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
 // @run-at       document-idle
@@ -20,15 +20,10 @@
   const PRICE = '[filter-key="currency_price"], [filterkey="currency_price"]';
   const GRID = '[data-widget="tileGridDesktop"]';
   const CARD = GRID + ' .tile-root';
-  const PAGED_RESULTS = '[data-widget="infiniteVirtualPaginator"] #contentScrollPaginator';
-  const BATCH_ORDER = '--ozr-batch-index';
   const FILTERS = '[data-widget="filtersDesktop"]';
   const SEARCH = '[data-widget="searchBarDesktop"]';
   const FRESH_FLAG = '[title="Ozon fresh"]';
-  const READY_MEALS = '/category/supermarket-gotovye-blyuda-9521000/';
   const PRODUCT_LINK = 'a[href*="/product/"]';
-  const EAT_SOON = 'Съешьте скорее';
-  const EAT_SOON_BADGE = `${PRODUCT_LINK} [title="${EAT_SOON}"]`;
   const WIDGETS = [FILTERS, GRID, SEARCH].join(', ');
   interface Panel {
     root: HTMLElement;
@@ -43,11 +38,10 @@
     reviews: number;
     key: string;
     delivery: boolean | null;
-    eatSoon: boolean;
     quantity: boolean;
     grid: HTMLElement;
   }
-  const deliveryPanels = new Map<HTMLElement, { anchor: HTMLElement; input: HTMLInputElement; eatSoon: HTMLInputElement | null }>();
+  const deliveryPanels = new Map<HTMLElement, { anchor: HTMLElement; input: HTMLInputElement }>();
   const cartTimers = new Map<string, number>();
   const knownDelivery = new Map<string, boolean>(), pendingCart = new Map<string, number>();
   const panels = new Map<HTMLElement, Panel>(), cards = new Map<HTMLElement, Metrics>(), dirty = new Set<ParentNode>([document]);
@@ -58,23 +52,12 @@
   let frame = 0, timer: number | undefined, serial = 0;
   let activeRoot: HTMLElement | null = null;
   let routeRoot: HTMLElement | null = null;
-  let compactList: HTMLElement | null = null;
-  let orderedBatches = new Set<HTMLElement>();
-  let freshOnly = false, eatSoonOnly = false;
+  let freshOnly = false;
   try { freshOnly = sessionStorage.getItem(ID + '-fresh-only') === 'true'; } catch {}
   const style = document.createElement('style');
   style.id = ID + '-style';
   style.textContent = `
     [data-ozr-hidden]{display:none!important}
-    [data-ozr-packed]{display:grid!important;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px 10px;reading-flow:grid-rows}
-    [data-ozr-packed] div:not([role]):has(${GRID}),
-    [data-ozr-packed] ${GRID},
-    [data-ozr-packed] ${GRID} div:has(> .tile-root){display:contents!important}
-    [data-ozr-packed] [data-widget="separator"],
-    [data-ozr-packed] div:has(${GRID}) > :not(:has(${GRID})):has([data-widget="separator"]){display:none!important}
-    [data-ozr-packed] ${CARD}{order:var(${BATCH_ORDER},0)}
-    [data-ozr-packed] > :not(:is(${GRID},:has(${GRID}))){grid-column:1/-1;order:2147483647}
-    [data-ozr-packed] [data-ozr-empty]{grid-column:1/-1;order:-1}
     [data-ozr] [data-ozr-range]{margin-bottom:0}
     [data-ozr] [data-ozr-field] p{display:block;pointer-events:none}
     [data-ozr] [data-ozr-field][data-ozr-focus]{outline:1px solid var(--bgActionPrimary,#005bff)}
@@ -86,7 +69,6 @@
     [data-ozr-empty][hidden]{display:none}
     [data-ozr-delivery]{display:block;box-sizing:border-box;flex:0 0 100%;width:100%;min-width:0;margin:0 0 24px;color:var(--ozTextPrimary,#001a34);font:inherit}
     [data-ozr-delivery] label{display:flex;box-sizing:border-box;align-items:center;justify-content:space-between;gap:16px;width:100%;margin:0;padding:0;position:relative;cursor:pointer;min-height:32px;color:inherit;font-family:inherit;font-size:16px;line-height:20px;font-weight:600}
-    [data-ozr-delivery] label + label{margin-top:24px}
     [data-ozr-delivery] input{position:absolute;right:0;top:50%;transform:translateY(-50%);width:44px;height:28px;margin:0;opacity:0;cursor:pointer}
     [data-ozr-switch]{display:block;box-sizing:content-box;flex:0 0 44px;width:44px;height:28px;margin:2px 0;border-radius:16px;background:var(--graphicNeutral,#dfe5ef);pointer-events:none}
     [data-ozr-switch]::after{content:"";display:block;width:24px;height:24px;margin:2px;border-radius:50%;background:#fff}
@@ -122,7 +104,7 @@
       || !!document.querySelector(SEARCH + ' ' + FRESH_FLAG);
   }
 
-  function appendSwitch(root: HTMLElement, text: string, checked: boolean, tooltip?: string) {
+  function appendSwitch(root: HTMLElement, text: string, checked: boolean, tooltip: string) {
     const label = document.createElement('label');
     const title = document.createElement('span');
     title.textContent = text;
@@ -133,7 +115,7 @@
     const track = document.createElement('span');
     track.dataset.ozrSwitch = '';
     track.setAttribute('aria-hidden', 'true');
-    if (tooltip) label.title = tooltip;
+    label.title = tooltip;
     label.append(title, input, track);
     root.append(label);
     return input;
@@ -160,7 +142,6 @@
         else panel.anchor.after(root);
         if (focused instanceof HTMLInputElement && root.contains(focused)) focused.focus({ preventScroll: true });
       }
-      if (panel.eatSoon) panel.eatSoon.checked = eatSoonOnly;
     }
     for (const [anchor, prepend] of anchors) {
       if ([...deliveryPanels.values()].some(p => p.anchor === anchor)) continue;
@@ -174,12 +155,7 @@
         for (const panel of deliveryPanels.values()) panel.input.checked = freshOnly;
         schedule(document);
       });
-      const eatSoon = location.pathname === READY_MEALS ? appendSwitch(root, EAT_SOON, eatSoonOnly) : null;
-      eatSoon?.addEventListener('change', () => {
-        eatSoonOnly = eatSoon.checked;
-        schedule(document);
-      });
-      deliveryPanels.set(root, { anchor, input, eatSoon });
+      deliveryPanels.set(root, { anchor, input });
       if (prepend) anchor.prepend(root);
       else anchor.after(root);
     }
@@ -253,7 +229,6 @@
     if (context === next) return;
     const initial = context === undefined;
     context = next;
-    eatSoonOnly = false;
     knownDelivery.clear();
     pendingCart.clear();
     for (const timer of cartTimers.values()) clearTimeout(timer);
@@ -500,27 +475,7 @@
     if (!grid) return null;
     const key = productKey(card), delivery = deliveryLabel(card);
     if (key && delivery !== null) knownDelivery.set(key, delivery);
-    const eatSoon = location.pathname === READY_MEALS && card.querySelector(EAT_SOON_BADGE) !== null;
-    return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, eatSoon, quantity: hasQuantity(card), grid };
-  }
-
-  function packResults(list: HTMLElement | null) {
-    if (!list && !compactList) return;
-    if (list !== compactList) {
-      compactList?.removeAttribute('data-ozr-packed');
-      compactList = list;
-      list?.setAttribute('data-ozr-packed', '');
-    }
-    const batches = new Set<HTMLElement>();
-    for (const grid of list?.querySelectorAll(GRID) ?? []) {
-      const batch = grid.closest<HTMLElement>('[data-index]');
-      const index = batch?.dataset.index;
-      if (!batch || !list?.contains(batch) || !index || !/^\d{1,9}$/.test(index)) continue;
-      if (batch.style.getPropertyValue(BATCH_ORDER) !== index) batch.style.setProperty(BATCH_ORDER, index);
-      batches.add(batch);
-    }
-    for (const batch of orderedBatches) if (!batches.has(batch)) batch.style.removeProperty(BATCH_ORDER);
-    orderedBatches = batches;
+    return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, quantity: hasQuantity(card), grid };
   }
 
   function apply() {
@@ -528,17 +483,16 @@
     const rated = panels.size > 0 && (lo > 0 || hi < 5);
     const reviewed = panels.size > 0 && (min > 0 || max < Infinity);
     const delivery = freshOnly && isFresh() && deliveryPanels.size > 0;
-    const eatSoon = eatSoonOnly && deliveryPanels.size > 0;
-    const active = rated || reviewed || delivery || eatSoon;
+    const active = rated || reviewed || delivery;
     let shown = 0, total = 0, first: HTMLElement | undefined;
-    for (const [card, { rating, reviews, key, delivery: label, eatSoon: hasBadge, quantity, grid }] of cards) {
+    for (const [card, { rating, reviews, key, delivery: label, quantity, grid }] of cards) {
       if (!card.isConnected || !card.matches(CARD)) {
         card.removeAttribute('data-ozr-hidden');
         cards.delete(card);
         continue;
       }
       const fast = label === true || label === null && knownDelivery.get(key) === true && (quantity || (pendingCart.get(key) || 0) > Date.now());
-      const hide = delivery && !fast || eatSoon && !hasBadge || rated && !(rating >= lo && rating <= hi) || reviewed && !(reviews >= min && reviews <= max);
+      const hide = delivery && !fast || rated && !(rating >= lo && rating <= hi) || reviewed && !(reviews >= min && reviews <= max);
       if (card.hasAttribute('data-ozr-hidden') !== hide) card.toggleAttribute('data-ozr-hidden', hide);
       if (active) {
         total++;
@@ -552,7 +506,6 @@
       const text = 'Среди загруженных товаров нет подходящих под фильтры. Измените фильтры или прокрутите ниже, чтобы загрузить ещё.';
       if (empty.textContent !== text) empty.textContent = text;
     }
-    packResults(eatSoon ? activeRoot?.querySelector<HTMLElement>(PAGED_RESULTS) ?? null : null);
   }
 
   function scan(scope: ParentNode, selector: string, visit: (element: HTMLElement) => void) {
@@ -660,7 +613,6 @@
     deliveryPanels.clear();
     for (const card of cards.keys()) card.removeAttribute('data-ozr-hidden');
     cards.clear();
-    packResults(null);
     knownDelivery.clear();
     pendingCart.clear();
     for (const timer of cartTimers.values()) clearTimeout(timer);
@@ -682,7 +634,7 @@
     if (activeRoot !== root) {
       stop(true);
       activeRoot = root;
-      structureObserver.observe(root, { childList: true, subtree: true, attributeFilter: ['data-widget', 'data-index', 'class', 'hidden', 'aria-hidden'] });
+      structureObserver.observe(root, { childList: true, subtree: true, attributeFilter: ['data-widget', 'class', 'hidden', 'aria-hidden'] });
       observeWidgets();
     }
     observeRoots();

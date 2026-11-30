@@ -394,99 +394,22 @@ for (const artifact of artifacts) {
   const readyMeals = '/category/supermarket-gotovye-blyuda-9521000/?miniapp=supermarket';
   const badge = '<section><div title="Съешьте скорее">Съешьте скорее</div></section>';
 
-  void test(`${artifact}: packs ready meals from separate virtual batches into the same grid`, () => {
-    const marked = (id: string) => product(id, '4.8', '200').replace('</a>', badge + '</a>');
-    const tiles = (html: string) => `<div data-widget="tileGridDesktop"><div style="display:grid">${html}</div></div>`;
-    const batch = (index: number, html: string) => `<div id="batch-${index}" style="position:absolute;transform:translateY(400px)"><div data-index="${index}"><div>${tiles(html)}</div></div></div>`;
-    const paginator = `<div data-widget="infiniteVirtualPaginator"><div id="contentScrollPaginator"><div><div>${tiles(marked('card201'))}</div></div><div id="virtual-pages" style="min-height:800px"><div style="position:absolute"><div data-index="0"><div><div id="page-separator" data-widget="separator" style="height:12px"></div></div></div></div>${batch(3, marked('card203'))}${batch(1, marked('card202') + product('card205', '4.5', '100'))}</div><div id="paginator-footer"><div role="status">Loading more</div></div></div></div>`;
-
-    return withListing(artifact, async dom => {
-      const original = await dom.find('#card202').element();
-      const parent = original.parentElement;
-      const switchControl = dom.control('switch', 'Съешьте скорее');
-      await switchControl.setChecked(true);
-      await visibleCards(dom, ['card201', 'card203', 'card202']);
-      assert.deepEqual(await dom.evaluate(() => {
-        const display = (selector: string) => {
-          const node = document.querySelector(selector);
-          return node && getComputedStyle(node).display;
-        };
-        const card = document.getElementById('card202');
-        const path = [];
-        for (let node = card?.parentElement; node && node.id !== 'contentScrollPaginator'; node = node.parentElement) {
-          path.push(getComputedStyle(node).display);
-        }
-        return [display('#contentScrollPaginator'), path, display('#page-separator'), display('#paginator-footer')];
-      }), ['grid', ['contents', 'contents', 'contents', 'contents', 'contents', 'contents'], 'none', 'block']);
-      assert.equal(await dom.find('#batch-1 [data-index]').evaluate(node => node.style.getPropertyValue('--ozr-batch-index')), '1');
-      assert.equal(await dom.find('#batch-3 [data-index]').evaluate(node => node.style.getPropertyValue('--ozr-batch-index')), '3');
-      assert.equal(await dom.find('#card202').element(), original);
-      assert.equal(original.parentElement, parent);
-
-      await dom.find('#virtual-pages').evaluate((node, html) => node.insertAdjacentHTML('beforeend', html), batch(5, marked('card204')));
-      await visibleCards(dom, ['card201', 'card203', 'card202', 'card204']);
-      assert.equal(await dom.find('#batch-5').evaluate(node => getComputedStyle(node).display), 'contents');
-      await dom.find('#batch-5 [data-index]').evaluate(node => { node.dataset.index = '2'; });
-      await dom.until(() => document.querySelector<HTMLElement>('#batch-5 [data-index]')?.style.getPropertyValue('--ozr-batch-index') === '2');
-
-      await switchControl.setChecked(false);
-      await visibleCards(dom, ['card201', 'card203', 'card202', 'card205', 'card204']);
-      assert.equal(await dom.find('#contentScrollPaginator').evaluate(node => getComputedStyle(node).display), 'block');
-      assert.equal(await dom.find('#batch-5 [data-index]').evaluate(node => node.style.getPropertyValue('--ozr-batch-index')), '');
-      assert.equal(await dom.find('#page-separator').evaluate(node => getComputedStyle(node).display), 'block');
-    }, { path: readyMeals, prepare: dom => dom.find('[data-widget="tileGridDesktop"]').evaluate((node, html) => { node.outerHTML = html; }, paginator) });
-  });
-
-  void test(`${artifact}: uses the sidebar filter spacing between Fresh switches`, () => withListing(artifact, async dom => {
-    await dom.control('switch', 'Съешьте скорее').waitFor();
-    assert.deepEqual(await dom.evaluate(() => {
-      const root = document.querySelector('[data-ozr-delivery]');
-      const first = root?.firstElementChild;
-      const second = first?.nextElementSibling;
-      if (!root || !first || !second) throw new Error('Missing Fresh switches');
-      return [getComputedStyle(first).marginTop, getComputedStyle(second).marginTop, getComputedStyle(root).marginBottom];
-    }), ['0px', '24px', '24px']);
-  }, { path: readyMeals }));
-
-  void test(`${artifact}: filters ready meals by the exact eat soon badge`, () => withListing(artifact, async dom => {
-    const eatSoon = dom.control('switch', 'Съешьте скорее');
-    assert.equal((await eatSoon.input()).checked, false);
-    assert.deepEqual(await dom.evaluate(() => Array.from(document.querySelectorAll('input[role="switch"]'), input => input.closest('label')?.textContent)), ['За 30 минут', 'Съешьте скорее']);
-    await visibleCards(dom, ['card106', 'card107', 'card108', 'card109']);
-    await eatSoon.setChecked(true);
-    await visibleCards(dom, ['card106', 'card107']);
-    await dom.control('switch', 'За 30 минут').setChecked(true);
-    await visibleCards(dom, ['card106']);
-    await dom.control('switch', 'За 30 минут').setChecked(false);
-
-    await dom.find('[data-widget="tileGridDesktop"]').evaluate((grid, html) => grid.insertAdjacentHTML('beforeend', html), product('card110', '4.6', '50').replace('</a>', badge + '</a>') + product('card111', '4.7', '40'));
-    await visibleCards(dom, ['card106', 'card107', 'card110']);
-    await dom.find('#card106 [title]').evaluate(label => label.removeAttribute('title'));
-    await visibleCards(dom, ['card107', 'card110']);
-
-    await dom.find('[data-widget="filtersDesktop"]').evaluate((widget, html) => { widget.innerHTML = html; }, priceFilter);
-    assert.equal((await eatSoon.input()).checked, true);
-    await eatSoon.setChecked(false);
-    await visibleCards(dom, ['card106', 'card107', 'card108', 'card109', 'card110', 'card111']);
+  void test(`${artifact}: ready meals retain fast delivery and native badges without the Eat Soon switch`, () => withListing(artifact, async dom => {
+    const delivery = dom.control('switch', 'За 30 минут');
+    await delivery.waitFor();
+    assert.equal(dom.control('switch', 'Съешьте скорее').count(), 0);
+    await visibleCards(dom, ['card106', 'card107', 'card108']);
+    assert.equal(await dom.find('#card106 [title="Съешьте скорее"]').evaluate(node => node.textContent), 'Съешьте скорее');
+    await delivery.setChecked(true);
+    await visibleCards(dom, ['card106', 'card108']);
+    await delivery.setChecked(false);
+    await visibleCards(dom, ['card106', 'card107', 'card108']);
   }, {
     path: readyMeals,
     products: product('card106', '4.8', '200').replace('</a>', badge + '</a>')
-      + product('card107', '4.8', '300', 'Завтра').replace('</a>', badge + '</a>')
-      + product('card108', '4.8', '400').replace('</a>', '<span>Съешьте скорее</span></a>')
-      + product('card109', '4.8', '500').replace('</a>', '</a>' + badge)
+      + product('card107', '4.8', '300', 'Завтра')
+      + product('card108', '4.8', '400')
   }));
-
-  void test(`${artifact}: resets the eat soon switch when leaving ready meals`, () => withListing(artifact, async dom => {
-    const eatSoon = dom.control('switch', 'Съешьте скорее');
-    await eatSoon.setChecked(true);
-    await visibleCards(dom, []);
-    await dom.evaluate(() => history.pushState({}, '', '/category/supermarket-25000/'));
-    await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
-    assert.equal(eatSoon.count(), 0);
-    await dom.control('switch', 'За 30 минут').waitFor();
-    await dom.evaluate(path => history.pushState({}, '', path), readyMeals);
-    assert.equal((await eatSoon.input()).checked, false);
-  }, { path: readyMeals }));
 
   void test(`${artifact}: combines Fresh delivery with the selected rating and review ranges`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '5');
