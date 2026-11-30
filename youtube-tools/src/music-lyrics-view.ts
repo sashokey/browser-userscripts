@@ -4,6 +4,7 @@ import type { TimedLyric } from "./music-lyrics-data.ts";
 export const activeLyricsPanel = "data-youtube-tools-synced-lyrics";
 export const pendingLyricsPanel = "data-youtube-tools-lyrics-pending";
 export const plainLyricsPanel = "data-youtube-tools-plain-lyrics";
+const plainLyricsViewport = "data-youtube-tools-plain-lyrics-viewport";
 export const lyricsFillOff = "data-youtube-tools-lyrics-fill-off";
 export const lyricsFillToggle = "data-youtube-tools-lyrics-fill-toggle";
 const shelfSelector =
@@ -39,10 +40,15 @@ export function styleLyrics(): void {
     @keyframes youtube-tools-lyrics-loading { to { transform:rotate(360deg) } }
     .${viewportClass} { position:absolute; inset:0; overflow:hidden auto; overscroll-behavior-y:contain; overflow-anchor:none; scroll-behavior:auto; scrollbar-width:none }
     .${viewportClass}::-webkit-scrollbar { display:none }
-    ytmusic-tab-renderer[${plainLyricsPanel}] { overflow-anchor:none; scroll-behavior:auto; scrollbar-width:none }
+    ytmusic-tab-renderer[${plainLyricsPanel}], [${plainLyricsViewport}] {
+      overflow-anchor:none; scroll-behavior:auto; scrollbar-width:none
+    }
     ytmusic-tab-renderer[${plainLyricsPanel}]::before { content:""; display:block; block-size:var(${plainLeading},0px) }
-    ytmusic-tab-renderer[${plainLyricsPanel}]::-webkit-scrollbar { display:none }
+    ytmusic-tab-renderer[${plainLyricsPanel}]::-webkit-scrollbar, [${plainLyricsViewport}]::-webkit-scrollbar { display:none }
     [${plainLyricsPanel}] ${shelfSelector} { translate:0 var(${scrollRemainder},0px) }
+    @media (prefers-reduced-motion:no-preference) {
+      [${plainLyricsPanel}] ${shelfSelector} { will-change:translate }
+    }
     .${listClass}, [${plainLyricsPanel}] ${shelfSelector} .description {
       color:#fff; font-size:clamp(23px,3.5vw,32px); font-weight:700; line-height:1.18
     }
@@ -97,7 +103,7 @@ export function styleLyrics(): void {
 }
 
 function followScroll(
-  viewport: HTMLElement,
+  initialViewport: HTMLElement,
   destination: () => number | undefined,
   delay: number,
   reducedMotion: MediaQueryList,
@@ -107,9 +113,11 @@ function followScroll(
     onPosition?: (remainder: number) => void;
   } = {},
 ) {
+  let viewport = initialViewport;
   let resumeTimer: number | undefined;
   let frame: number | undefined;
   let position = viewport.scrollTop;
+  const manualInputEvents = ["wheel", "touchmove"];
 
   function cancelMotion(): void {
     if (frame !== undefined) window.cancelAnimationFrame(frame);
@@ -170,17 +178,30 @@ function followScroll(
     resumeTimer = window.setTimeout(resume, delay);
   }
 
-  for (const event of ["wheel", "touchmove"])
-    viewport.addEventListener(event, pause, { passive: true, signal });
-  viewport.addEventListener(
-    "scroll",
-    () => {
-      if (position === viewport.scrollTop) return;
-      position = viewport.scrollTop;
-      pause();
-    },
-    { passive: true, signal },
-  );
+  function handleScroll(): void {
+    if (position === viewport.scrollTop) return;
+    position = viewport.scrollTop;
+    pause();
+  }
+
+  function listen(): void {
+    for (const event of manualInputEvents)
+      viewport.addEventListener(event, pause, { passive: true, signal });
+    viewport.addEventListener("scroll", handleScroll, { passive: true, signal });
+  }
+
+  function setViewport(next: HTMLElement): void {
+    if (next === viewport) return;
+    cancelMotion();
+    for (const event of manualInputEvents)
+      viewport.removeEventListener(event, pause);
+    viewport.removeEventListener("scroll", handleScroll);
+    viewport = next;
+    position = viewport.scrollTop;
+    listen();
+  }
+
+  listen();
   signal.addEventListener(
     "abort",
     () => {
@@ -189,7 +210,7 @@ function followScroll(
     },
     { once: true },
   );
-  return { follow, resume };
+  return { follow, resume, setViewport };
 }
 
 function watchPosition(
@@ -234,6 +255,8 @@ export function followPlainLyrics(
   signal: AbortSignal,
 ): () => void {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const pageScroller = panel.parentElement?.closest("#side-panel")?.parentElement;
+  let viewport = panel;
   const clearRemainder = () => { panel.style.removeProperty(scrollRemainder); };
   const following = followScroll(
     panel,
@@ -245,7 +268,7 @@ export function followPlainLyrics(
         !Number.isFinite(currentTime)
       )
         return;
-      const range = Math.max(0, panel.scrollHeight - panel.clientHeight);
+      const range = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       return range * Math.min(1, Math.max(0, currentTime / duration));
     },
     plainFollowDelay,
@@ -263,16 +286,25 @@ export function followPlainLyrics(
   );
   const update = () => following.follow(false);
   function updateLayout(): void {
+    const next = pageScroller && getComputedStyle(pageScroller).overflowY === "auto"
+      ? pageScroller : panel;
+    if (next !== viewport) {
+      viewport.removeAttribute(plainLyricsViewport);
+      viewport = next;
+      if (viewport !== panel) viewport.setAttribute(plainLyricsViewport, "");
+      clearRemainder();
+      following.setViewport(viewport);
+    }
     const text = [...panel.querySelectorAll(`${shelfSelector} .description`)]
       .find((element) => element.getClientRects().length > 0);
-    if (text && panel.clientHeight) {
+    if (text && viewport.clientHeight) {
       const preceding = parseFloat(panel.style.getPropertyValue(plainLeading)) || 0;
       const remainder = parseFloat(panel.style.getPropertyValue(scrollRemainder)) || 0;
       const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
       const naturalCenter = text.getBoundingClientRect().top
-        - panel.getBoundingClientRect().top - panel.clientTop
-        + panel.scrollTop - preceding - remainder + lineHeight / 2;
-      const leading = Math.max(0, Math.round(panel.clientHeight * anchor - naturalCenter));
+        - viewport.getBoundingClientRect().top - viewport.clientTop
+        + viewport.scrollTop - preceding - remainder + lineHeight / 2;
+      const leading = Math.max(0, Math.round(viewport.clientHeight * anchor - naturalCenter));
       if (Number.isFinite(leading) && preceding !== leading)
         panel.style.setProperty(plainLeading, `${leading}px`);
     }
@@ -280,8 +312,10 @@ export function followPlainLyrics(
   }
   const observer = new ResizeObserver(updateLayout);
   observer.observe(panel);
+  if (pageScroller) observer.observe(pageScroller);
   signal.addEventListener("abort", () => {
     clearRemainder();
+    viewport.removeAttribute(plainLyricsViewport);
     panel.style.removeProperty(plainLeading);
     observer.disconnect();
   }, { once: true });

@@ -33,12 +33,14 @@ class Element extends EventTarget {
   };
   private readonly properties = new Map<string, string>();
   textContent = "";
+  id = "";
   className = "";
   parent: Element | undefined;
   nativeShelf: Element | undefined;
   scrollTop = 0;
   scrollHeight = 200;
   clientHeight = 200;
+  overflowY = "visible";
   clientTop = 0;
   offsetHeight = 24;
   currentTime = 0;
@@ -79,6 +81,10 @@ class Element extends EventTarget {
 
   get parentElement(): Element | undefined {
     return this.parent;
+  }
+
+  closest(selector: string): Element | undefined {
+    return selector === `#${this.id}` ? this : this.parent?.closest(selector);
   }
 
   remove(): void {
@@ -342,6 +348,48 @@ void test("scrolls plain lyrics to playback progress and resumes four seconds af
   assert.equal(panel.scrollTop, 800);
 });
 
+void test("plain lyrics follow the native scroller across narrow and wide layouts", (context) => {
+  const { panel, video, signal, notifyResize, end } = fixture(context);
+  const layout = new Element("div");
+  layout.overflowY = "auto";
+  layout.clientHeight = 500;
+  layout.scrollHeight = 1500;
+  const sidePanel = new Element("div");
+  sidePanel.id = "side-panel";
+  layout.append(sidePanel);
+  sidePanel.append(panel);
+  video.duration = 100;
+  video.currentTime = 25;
+
+  Reflect.apply(followPlainLyrics, null, [panel, video, signal]);
+  assert.equal(layout.scrollTop, 250);
+  assert.equal(panel.scrollTop, 0);
+
+  layout.scrollTop = 110;
+  layout.dispatchEvent(new Event("scroll"));
+  video.currentTime = 50;
+  video.dispatchEvent(new Event("timeupdate"));
+  context.mock.timers.tick(3999);
+  assert.equal(layout.scrollTop, 110);
+  context.mock.timers.tick(1);
+  assert.equal(layout.scrollTop, 500);
+
+  layout.overflowY = "visible";
+  panel.scrollHeight = 1200;
+  notifyResize();
+  assert.equal(panel.scrollTop, 500);
+  layout.dispatchEvent(new Event("wheel"));
+  video.currentTime = 60;
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.equal(panel.scrollTop, 600);
+  assert.equal(layout.scrollTop, 500);
+
+  end();
+  video.currentTime = 70;
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.equal(panel.scrollTop, 600);
+});
+
 void test("the source follows the lyrics and selecting a row seeks without resuming playback", (context) => {
   const { panel, video, signal } = fixture(context);
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
@@ -475,7 +523,11 @@ function fixture(context: TestContext, reducedMotion = true) {
     window: browserWindow,
     HTMLButtonElement: Element,
     GM_addStyle: (style: string) => styles.push(style),
-    getComputedStyle: () => ({ translate: "none", lineHeight: "24px" }),
+    getComputedStyle: (element: Element) => ({
+      translate: "none",
+      lineHeight: "24px",
+      overflowY: element.overflowY,
+    }),
     MutationObserver: class {
       constructor(callback: () => void) {
         sourceChange = callback;
