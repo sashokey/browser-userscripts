@@ -18,11 +18,7 @@ After script source changes, regenerate the distribution with `npm run build`, t
 
 ## CI
 
-- `.github/workflows/ozon-search.yml` checks syntax, lint, types, reproducibility, product filtering, cart and listing lifecycle, and sensitivity to rating and delivery regressions.
-- `.github/workflows/skip-twitch-muted-segments.yml` checks syntax, lint, types, reproducibility, seekbar and playback behavior, and sensitivity to paused playback and channel recording regressions.
-- `.github/workflows/youtube-tools.yml` checks types, lint, reproducibility, desktop and mobile YouTube behavior, and YouTube Music playback, library and lyrics. Each workflow runs its package’s fixture-based suite.
-
-Each workflow runs on pushes and pull requests and supports `workflow_dispatch`. Run commands from script directory and use its lockfile for caching.
+Use the per-script workflows in [`.github/workflows/`](.github/workflows/) for the current runner setup, commands and coverage.
 
 ## Maintenance
 
