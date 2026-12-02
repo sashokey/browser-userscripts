@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --surface: #f7fafc;
+  --field: #ffffff;
+  --text: #14223a;
+  --muted: #43536a;
+  --border: #64748b;
+  --accent: #1e3a5f;
+  --accent-active: #14284a;
+  --accent-text: #ffffff;
+  --focus: #1d4ed8;
+  --error: #9c2020;
+  font: 1rem / 1.5 system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #0f172a;
+    --field: #192134;
+    --text: #ffffff;
+    --muted: #b6c4d6;
+    --border: #8497ae;
+    --accent: #8bd1ff;
+    --accent-active: #65b8ed;
+    --accent-text: #0f172a;
+    --focus: #8bd1ff;
+    --error: #ffb4b4;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-inline-size: min(19rem, 100vw); background: var(--surface); color: var(--text); }
+main { max-inline-size: 31rem; margin-inline: auto; padding: 1rem; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; margin-block-end: 1rem; }
+h1 { margin: 0; font-size: 1.4rem; line-height: 1.25; }
+#version { color: var(--muted); font-size: .875rem; }
+fieldset { margin: 0; border: 0; padding: 0; min-inline-size: 0; }
+label { font-weight: 600; }
+p { margin: .25rem 0 .75rem; color: var(--muted); }
+textarea { display: block; inline-size: 100%; padding: .625rem; min-block-size: 7rem; resize: vertical; font: inherit; border: 1px solid var(--border); border-radius: .5rem; color: var(--text); background: var(--field); }
+textarea::placeholder { color: var(--muted); }
+textarea[aria-invalid="true"] { border-color: var(--error); }
+#domain-error { color: var(--error); }
+.toggle { display: flex; align-items: center; gap: .75rem; min-block-size: 3rem; margin-block: .75rem; cursor: pointer; }
+.toggle input { inline-size: 1.25rem; block-size: 1.25rem; flex-shrink: 0; margin: 0; accent-color: var(--accent); }
+button { inline-size: 100%; min-block-size: 3rem; border: 0; border-radius: .5rem; padding: .625rem 1rem; color: var(--accent-text); background: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
+button:active { background: var(--accent-active); }
+button:disabled, input:disabled, fieldset:disabled .toggle { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+#status { margin-block: .75rem 0; }
+#status:empty { margin-block: 0; }

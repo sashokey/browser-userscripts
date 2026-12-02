@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Keep Site Cookies</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Keep Site Cookies</h1>
+        <span id="version"></span>
+      </header>
+      <form>
+        <fieldset disabled>
+          <label for="domains">Domains to keep</label>
+          <p id="domain-hint">Enter one domain per line. Edge keeps cookies for each site and its subdomains.</p>
+          <textarea id="domains" rows="6" placeholder="example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="domain-hint domain-error"></textarea>
+          <p id="domain-error" role="alert" hidden></p>
+          <label class="toggle" for="enabled">
+            <input id="enabled" type="checkbox">
+            Clear other cookies when Edge starts
+          </label>
+          <button type="submit">Save</button>
+        </fieldset>
+        <p id="status" role="status">Loading…</p>
+      </form>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
