@@ -97,22 +97,28 @@ type Operation = {
   controller: AbortController;
 };
 
+const actionSize = mobile ? 44 : 32;
+const actionGap = mobile ? 8 : 4;
+const iconSize = mobile ? 28 : 24;
+const panelPadding = mobile ? 3 : 0;
+const panelInset = 4;
+
 const styles = `
   .ytt-feedback-card{position:relative!important${mobile ? ";isolation:isolate" : ""}}
-  .ytt-feedback{position:absolute;z-index:8;display:flex;flex-direction:column;gap:4px;opacity:0;visibility:hidden;pointer-events:none}
+  .ytt-feedback{position:absolute;z-index:8;display:flex;flex-direction:column;gap:${actionGap}px;opacity:0;visibility:hidden;pointer-events:none}
   .ytt-feedback[hidden]{display:none!important}
   .ytt-feedback-row{flex-direction:row}
   [${keyboardAttribute}] .ytt-feedback{visibility:visible}
   .ytt-feedback-card:has(.ytt-feedback-thumbnail:hover):not(:has(${nativeActions}${hiddenActions}))>.ytt-feedback,.ytt-feedback-card:has(${nativeActions}:hover)>.ytt-feedback,.ytt-feedback-card:focus-within>.ytt-feedback,.ytt-feedback:hover,.ytt-feedback-preview{opacity:1;visibility:visible;--ytt-feedback-hit:auto}
   .ytt-feedback-card:has(>.ytt-feedback:hover,${nativeActions}:hover) ${nativeActions}${hiddenActions}{opacity:1;visibility:visible}
   .ytt-feedback-card:has(>.ytt-feedback:hover) ${legacyActions}:not([hidden]){opacity:1;visibility:visible}
-  ${mobile ? ".ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto}" : "@media(hover:none),(pointer:coarse){.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto}}"}
-  button.ytt-action{position:relative;box-sizing:border-box;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;color:var(--yt-spec-static-white,#fff);cursor:pointer;pointer-events:var(--ytt-feedback-hit,none)}
+  ${mobile ? `.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto;padding:${panelPadding}px;pointer-events:auto}` : "@media(hover:none),(pointer:coarse){.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto}}"}
+  button.ytt-action{position:relative;box-sizing:border-box;display:grid;place-items:center;width:${actionSize}px;height:${actionSize}px;padding:0;border:0;border-radius:50%;color:var(--yt-spec-static-white,#fff);cursor:pointer;pointer-events:var(--ytt-feedback-hit,none)}
   button.ytt-action[hidden]{display:none!important}
   :where(button.ytt-action){background-color:rgba(0,0,0,.3)}
   :where(button.ytt-action:hover,button.ytt-action:active){background-color:rgba(40,40,40,.4)}
   button.ytt-action:focus-visible{outline:2px solid var(--yt-spec-static-white,#fff);outline-offset:2px;box-shadow:0 0 0 2px #171717}
-  .ytt-action svg{width:24px;height:24px;fill:currentColor;stroke:#171717;stroke-width:1.5px;stroke-linejoin:round;paint-order:stroke fill;pointer-events:none}
+  .ytt-action svg{width:${iconSize}px;height:${iconSize}px;fill:currentColor;stroke:#171717;stroke-width:1.5px;stroke-linejoin:round;paint-order:stroke fill;pointer-events:none}
   .ytt-action[data-unavailable]::after{content:attr(title);position:absolute;inset-inline-end:calc(100% + 6px);padding:4px 8px;border-radius:4px;background:var(--yt-spec-tooltip-background,#212121);color:#fff;font:400 12px Roboto,Arial,sans-serif;white-space:nowrap}
   [${menuMask}]{opacity:0!important;pointer-events:none!important}
 `;
@@ -581,20 +587,19 @@ function measure(
   if (!item.actionCount || item.anchor.closest("[hidden]")) return;
   if (getComputedStyle(surface).visibility === "hidden") return;
   const image = surface.getBoundingClientRect();
-  const size = 32;
-  const gap = 4;
-  const stack = size * item.actionCount + gap * (item.actionCount - 1);
+  const shortSide = actionSize + 2 * panelPadding;
+  const stack = shortSide + (actionSize + actionGap) * (item.actionCount - 1);
   const horizontal = image.height < stack;
-  const width = horizontal ? stack : size;
-  const height = horizontal ? size : stack;
+  const width = horizontal ? stack : shortSide;
+  const height = horizontal ? shortSide : stack;
   const visibleLeft = Math.max(image.left, imageClip.left, panelClip.left);
   const visibleRight = Math.min(image.right, imageClip.right, panelClip.right);
   const visibleWidth = visibleRight - visibleLeft;
   if (visibleWidth < width || image.height < height) return;
   const originBox = origin.getBoundingClientRect();
   const rtl = getComputedStyle(origin).direction === "rtl";
-  const insetX = Math.min(gap, (visibleWidth - width) / 2);
-  const insetY = Math.min(gap, (image.height - height) / 2);
+  const insetX = Math.min(panelInset, (visibleWidth - width) / 2);
+  const insetY = Math.min(panelInset, (image.height - height) / 2);
   const left = visibleLeft + insetX;
   const right = visibleRight - width - insetX;
   const top = image.top + insetY;
@@ -629,8 +634,8 @@ function measure(
     for (const box of native
       .filter((box) => x < box.right && x + width > box.left)
       .sort((a, b) => a.top - b.top)) {
-      if (y + height + gap <= box.top) break;
-      if (y < box.bottom + gap) y = box.bottom + gap;
+      if (y + height + panelInset <= box.top) break;
+      if (y < box.bottom + panelInset) y = box.bottom + panelInset;
     }
     if (y <= bottom)
       return {
@@ -1385,6 +1390,13 @@ export function feedback(): void {
       if (!suitable || !surface) return;
       const panel = document.createElement("div");
       panel.className = "ytt-feedback";
+      if (mobile) {
+        panel.hidden = true;
+        panel.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+      }
       const item: Item = {
         element,
         anchor,

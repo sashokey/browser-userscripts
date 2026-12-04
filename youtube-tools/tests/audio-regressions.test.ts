@@ -35,6 +35,7 @@ function install(
       location: { hostname, pathname: "/watch", search: "" },
       document: { readyState: "loading", addEventListener() {} },
       ...(setImplementation && { Set: setImplementation }),
+      GM_addStyle() {},
       GM_getValue: (key: string) => key === "audioOnly" && audioOnly,
       GM_addValueChangeListener: (
         key: string,

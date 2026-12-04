@@ -200,10 +200,11 @@ for (const host of hosts) {
       async (fixture) => {
         const panel = fixture.element("#alpha .ytt-feedback");
         await fixture.until(() => panel.classList.contains("ytt-feedback-row"));
+        const [width, height] = host === "m.youtube.com" ? [102, 50] : [68, 32];
         const left = Number.parseFloat(panel.style.left) + 20;
         const top = Number.parseFloat(panel.style.top) + 25;
-        assert.ok(left >= 30 && left + 68 <= 210, String(left));
-        assert.ok(top >= 40 && top + 32 <= 90, String(top));
+        assert.ok(left >= 30 && left + width <= 210, String(left));
+        assert.ok(top >= 40 && top + height <= 90, String(top));
       },
       {
         prepare: (fixture) => {
@@ -231,6 +232,52 @@ for (const host of hosts) {
       ));
   }
 }
+
+void test("mobile feedback uses separate touch targets and catches taps around them", () =>
+  feedback("m.youtube.com", async (fixture) => {
+    const buttons = [
+      await action(fixture, "alpha", interest),
+      await action(fixture, "alpha", channel),
+    ];
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const style = fixture.window.getComputedStyle(panel);
+    for (const button of buttons) {
+      const { width, height } = fixture.window.getComputedStyle(button);
+      assert.equal(width, "44px");
+      assert.equal(height, "44px");
+    }
+    assert.equal(style.gap, "8px");
+    assert.equal(style.padding, "3px");
+    assert.equal(style.pointerEvents, "auto");
+  }));
+
+void test("a mobile feedback panel tap outside either button cannot activate the video card", () =>
+  feedback("m.youtube.com", async (fixture) => {
+    await action(fixture, "alpha", interest);
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const card = fixture.element("#alpha");
+    let cardClicks = 0;
+    card.addEventListener("click", () => cardClicks++);
+    const tap = new fixture.window.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    });
+    assert.equal(panel.dispatchEvent(tap), false);
+    assert.equal(cardClicks, 0);
+    assert.equal(card.dataset["menuOpens"], undefined);
+  }));
+
+void test("desktop feedback retains the desktop control size and click-through spacing", () =>
+  feedback("www.youtube.com", async (fixture) => {
+    const button = await action(fixture, "alpha", interest);
+    const { width, height } = fixture.window.getComputedStyle(button);
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const { gap, pointerEvents } = fixture.window.getComputedStyle(panel);
+    assert.equal(width, "32px");
+    assert.equal(height, "32px");
+    assert.equal(gap, "4px");
+    assert.equal(pointerEvents, "none");
+  }));
 
 void test("inline feedback updates when a native menu is replaced", () =>
   feedback("m.youtube.com", async (fixture) => {

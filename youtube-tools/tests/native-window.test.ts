@@ -23,6 +23,7 @@ void test("duplicate script execution subscribes to each preference only once pe
     unsafeWindow: {},
     location: { hostname: "m.youtube.com", pathname: "/watch", search: "" },
     document: { readyState: "loading", addEventListener() {} },
+    GM_addStyle() {},
     GM_getValue: (key: string) => {
       requested.push(key);
       return false;
@@ -53,6 +54,7 @@ void test("audio changes reach the page global when Violentmonkey wraps window",
     unsafeWindow: originalWindow,
     location: { hostname: "www.youtube.com", pathname: "/watch", search: "" },
     document: { readyState: "loading", addEventListener() {} },
+    GM_addStyle() {},
     GM_getValue: (key: string) => key === "audioOnly",
     GM_addValueChangeListener: (
       key: string,
@@ -103,6 +105,7 @@ void test("removing the Audio only preference restores ordinary player configura
     unsafeWindow: { yt: { player: { Application: application } } },
     location: new URL("https://www.youtube.com/"),
     document: { readyState: "loading", addEventListener() {} },
+    GM_addStyle() {},
     GM_getValue: (key: string) => key === "audioOnly",
     GM_addValueChangeListener(
       key: string,
