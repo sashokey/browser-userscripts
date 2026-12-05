@@ -5,6 +5,7 @@ const createIcon =
 
 const shortcutAttribute = "data-ytt-compact-shortcut";
 const endpoint = "ytd-mini-guide-entry-renderer > a#endpoint";
+const watchLaterHref = "/playlist?list=WL";
 type ShortcutContent = { title: string; path: string };
 type Shortcut = {
   entry: string;
@@ -15,7 +16,7 @@ type Shortcut = {
 const shortcuts: readonly Shortcut[] = [
   {
     entry: ':is([href="/shorts/"],[href="/shorts"])',
-    href: "/playlist?list=WL",
+    href: watchLaterHref,
     path: "M12 1C5.925 1 1 5.925 1 12s4.925 11 11 11 11-4.925 11-11S18.075 1 12 1Zm0 2a9 9 0 110 18.001A9 9 0 0112 3Zm0 3a1 1 0 00-1 1v5.565l.485.292 3.33 2a1 1 0 001.03-1.714L13 11.435V7a1 1 0 00-1-1Z",
     labels: { en: "Watch later", ru: "Смотреть позже" },
   },
@@ -29,7 +30,12 @@ const shortcuts: readonly Shortcut[] = [
 
 export function desktopNavigation(): void {
   GM_addStyle(
-    `ytd-masthead #buttons > ytd-button-renderer:has(> yt-button-shape > button path[d="${createIcon}"]){display:none!important}`,
+    `ytd-masthead #buttons > ytd-button-renderer:has(> yt-button-shape > button path[d="${createIcon}"]){display:none!important}
+     ytd-mini-guide-renderer ${endpoint}[${shortcutAttribute}][href="${watchLaterHref}"] > .title {
+       -webkit-line-clamp: 2;
+       white-space: pre-line;
+       text-align: center;
+     }`,
   );
   ready(() => app(watchGuides));
 }
@@ -91,6 +97,10 @@ function replaceShortcut(
   const label = original.querySelector(":scope > span.title");
   if (!content || !label) return;
   const { title, path } = content;
+  const caption =
+    href === watchLaterHref
+      ? title.replace(/^(\S+)\s+(\S+)$/u, "$1\n$2")
+      : title;
 
   if (installed) {
     const shape = original.querySelector(":scope > svg path");
@@ -99,7 +109,7 @@ function replaceShortcut(
     if (original.title !== title) {
       original.title = title;
       original.setAttribute("aria-label", title);
-      label.textContent = title;
+      label.textContent = caption;
     }
     return;
   }
@@ -125,7 +135,7 @@ function replaceShortcut(
 
   const text = document.createElement("span");
   text.className = label.className;
-  text.textContent = title;
+  text.textContent = caption;
   replacement.append(graphic, text);
   original.replaceWith(replacement);
 }

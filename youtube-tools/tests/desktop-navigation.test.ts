@@ -79,14 +79,14 @@ void test("desktop compact guide uses the labels, links, and icons from You", ()
         links.map((link) => link.getAttribute("href")),
         updatedRoutes,
       );
-      for (const [link, label, path] of [
-        [links[1], "Смотреть позже", watchLaterPath],
-        [links[2], "История", historyPath],
+      for (const [link, label, caption, path] of [
+        [links[1], "Смотреть позже", "Смотреть\nпозже", watchLaterPath],
+        [links[2], "История", "История", historyPath],
       ] as const) {
         assert.ok(link);
         assert.equal(link.getAttribute("aria-label"), label);
         assert.equal(link.getAttribute("title"), label);
-        assert.equal(link.querySelector(".title")?.textContent, label);
+        assert.equal(link.querySelector(".title")?.textContent, caption);
         assert.equal(link.querySelector("svg path")?.getAttribute("d"), path);
 
         let nativeActivation = false;
@@ -126,6 +126,10 @@ void test("desktop shortcuts work before the guide loads and adopt its icons whe
       );
       assert.equal(later.getAttribute("aria-label"), "Смотреть позже");
       assert.ok(later.querySelector("svg path")?.getAttribute("d"));
+      assert.equal(
+        later.querySelector(".title")?.textContent,
+        "Смотреть\nпозже",
+      );
 
       fixture.element("#guide-inner-content").innerHTML = expandedGuide;
       await fixture.settle();
@@ -133,6 +137,15 @@ void test("desktop shortcuts work before the guide loads and adopt its icons whe
       assert.equal(
         later.querySelector("svg path")?.getAttribute("d"),
         watchLaterPath,
+      );
+      fixture
+        .element('ytd-guide-renderer a[href="/playlist?list=WL"]')
+        .setAttribute("title", "Посмотреть позже");
+      await fixture.settle();
+      assert.equal(later.getAttribute("aria-label"), "Посмотреть позже");
+      assert.equal(
+        later.querySelector(".title")?.textContent,
+        "Посмотреть\nпозже",
       );
 
       fixture.element("#content").innerHTML = compactGuide;
