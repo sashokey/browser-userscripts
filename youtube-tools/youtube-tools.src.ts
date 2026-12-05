@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Tools
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      10
+// @version      12
 // @description  Quick feedback, watched-video filtering, audio-only playback, manual playlist navigation, and track filtering, library shortcuts and synced lyrics on YouTube Music.
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -21,6 +21,7 @@
 // ==/UserScript==
 
 import { audio } from "./src/audio.ts";
+import { desktopNavigation } from "./src/desktop-navigation.ts";
 import { mobile, ready } from "./src/dom.ts";
 import { feedback } from "./src/feedback.ts";
 import { hideMixes } from "./src/mixes.ts";
@@ -42,6 +43,7 @@ if (
   Object.defineProperty(document, key, { value: true });
   if (musicHost) music();
   else {
+    if (!mobile) desktopNavigation();
     hideMixes();
     initializePreferences();
     audio();
