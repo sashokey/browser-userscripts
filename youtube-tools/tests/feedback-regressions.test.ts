@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  appTag,
+  hosts,
+  rectangle,
+  withFixture,
+  type Fixture,
+  type Host,
+} from "./fixture-dom.ts";
+import {
+  card,
+  channel,
+  channelIcon,
+  inlineChannel,
+  inlineInterest,
+  installNativeMenu,
+  interest,
+  interestIcon,
+  setInlineMenu,
+  type Menu,
+} from "./feedback-fixture.ts";
+import { translations } from "./locales.ts";
+
+const alpha = card("alpha", "fixture0001");
+const beta = card("beta", "fixture0002");
+type Options = {
+  cards?: string;
+  menu?: Menu;
+  language?: string;
+  direction?: "ltr" | "rtl";
+  prepare?: (fixture: Fixture) => void;
+};
+
+async function feedback(
+  host: Host,
+  run: (fixture: Fixture) => Promise<void>,
+  options: Options = {},
+): Promise<void> {
+  const app = appTag(host);
+  const manager =
+    host === "m.youtube.com" ? "ytm-page-manager" : "ytd-page-manager";
+  const html = `<${app}><${manager}>${options.cards ?? alpha}</${manager}></${app}>`;
+  const menu = options.menu ?? {};
+  await withFixture(
+    {
+      host,
+      html,
+      language: options.language ?? "en-US",
+      direction: options.direction ?? "ltr",
+      prepare: (fixture) => options.prepare?.(fixture),
+    },
+    async (fixture) => {
+      await fixture.evaluate(installNativeMenu, {
+        rows: menu.rows ?? [
+          { key: "interest", label: interest, icon: interestIcon },
+          { key: "channel", label: channel, icon: channelIcon },
+        ],
+        delayed: menu.delayed ?? false,
+        linkToCard: menu.linkToCard ?? true,
+        unrelatedPopup: menu.unrelatedPopup ?? false,
+        conflictingRow: menu.conflictingRow ?? false,
+        noNativeClose: menu.noNativeClose ?? false,
+        nativeNoop: menu.nativeNoop ?? false,
+        deferredClose: menu.deferredClose ?? false,
+      });
+      await run(fixture);
+    },
+  );
+}
+
+function actionSelector(id: string, label: string): string {
+  return `#${id} .ytt-action[aria-label="${label}"]`;
+}
+
+async function action(
+  fixture: Fixture,
+  id: string,
+  label: string,
+): Promise<HTMLElement> {
+  fixture.element(`#${id} a`).focus();
+  const selector = actionSelector(id, label);
+  await fixture.until(() => {
+    const button = fixture.document.querySelector(selector);
+    return button && !button.closest("[hidden]");
+  });
+  return fixture.element(selector);
+}
+
+for (const host of hosts) {
+  for (const [name, key] of [
+    [interest, "interest"],
+    [channel, "channel"],
+  ] as const) {
+    void test(`${host} delegates ${name} to its own native row and preserves Undo`, () =>
+      feedback(
+        host,
+        async (fixture) => {
+          (await action(fixture, "alpha", name)).click();
+          const target = fixture.element("#alpha");
+          await fixture.until(
+            () => target.dataset["selection"] === `${key}:/watch?v=fixture0001`,
+          );
+          assert.equal(
+            fixture.element("#beta").dataset["selection"],
+            undefined,
+          );
+          assert.equal(target.dataset["nativeClicks"], "1");
+          const undo = fixture.element("#alpha button");
+          assert.equal(undo.textContent, "Undo");
+          undo.click();
+          assert.equal((await action(fixture, "alpha", name)).hidden, false);
+        },
+        { cards: alpha + beta },
+      ));
+  }
+
+  void test(`${host} keeps the native surface hidden during deferred close`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        (await action(fixture, "alpha", interest)).click();
+        const card = fixture.element("#alpha");
+        await fixture.until(() => card.dataset["nativeClicks"] === "1");
+        await fixture.settle();
+        const menu = fixture.element("[data-owner='alpha']");
+        const surface = menu.parentElement;
+        assert.ok(surface?.isConnected);
+        assert.equal(fixture.window.getComputedStyle(surface).opacity, "0");
+        const undo = fixture.element("#alpha button");
+        assert.equal(undo.textContent, "Undo");
+        assert.notEqual(fixture.window.getComputedStyle(undo).opacity, "0");
+
+        fixture.signal(card, "fixture-complete-native-close");
+        await fixture.until(
+          () => !surface.isConnected && !surface.hasAttribute("data-ytt-feedback-menu"),
+        );
+        undo.click();
+        await action(fixture, "alpha", interest);
+        fixture.element("#alpha .fixture-trigger").click();
+        const openedManually = fixture.element("[data-owner='alpha']").parentElement;
+        assert.ok(openedManually);
+        assert.notEqual(fixture.window.getComputedStyle(openedManually).opacity, "0");
+      },
+      { menu: { deferredClose: true } },
+    ));
+
+  void test(`${host} rejects an unrelated menu while opening feedback`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        (await action(fixture, "alpha", interest)).click();
+        const outside = fixture.element("[data-owner='unrelated']");
+        await fixture.until(
+          () => fixture.element("#alpha").dataset["selection"] !== undefined,
+        );
+        assert.equal(outside.dataset["selected"], undefined);
+        assert.equal(outside.isConnected, true);
+      },
+      { menu: { unrelatedPopup: true } },
+    ));
+
+  void test(`${host} cancels delayed feedback when its card is recycled`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        (await action(fixture, "alpha", interest)).click();
+        const target = fixture.element("#alpha");
+        fixture
+          .element("#alpha a")
+          .setAttribute("href", "/watch?v=fixture0003");
+        await fixture.settle();
+        fixture.signal(target, "fixture-open-native-menu");
+        await fixture.settle();
+        assert.equal(target.dataset["selection"], undefined);
+        assert.equal(target.dataset["nativeClicks"], undefined);
+        assert.equal(target.dataset["menuOpens"], "1");
+      },
+      { menu: { delayed: true } },
+    ));
+
+  void test(`${host} drops pending feedback when navigating away`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        (await action(fixture, "alpha", interest)).click();
+        const target = fixture.element("#alpha");
+        fixture.navigate("/feed/history");
+        fixture.signal(target, "fixture-open-native-menu");
+        await fixture.settle();
+        assert.equal(target.dataset["nativeClicks"], undefined);
+        assert.equal(target.querySelector(".ytt-feedback"), null);
+      },
+      { menu: { delayed: true } },
+    ));
+
+  void test(`${host} places the actions inside the mocked thumbnail geometry`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        const panel = fixture.element("#alpha .ytt-feedback");
+        await fixture.until(() => panel.classList.contains("ytt-feedback-row"));
+        const [width, height] = host === "m.youtube.com" ? [102, 50] : [68, 32];
+        const left = Number.parseFloat(panel.style.left) + 20;
+        const top = Number.parseFloat(panel.style.top) + 25;
+        assert.ok(left >= 30 && left + width <= 210, String(left));
+        assert.ok(top >= 40 && top + height <= 90, String(top));
+      },
+      {
+        prepare: (fixture) => {
+          fixture.geometry.set(
+            fixture.element("#alpha a"),
+            rectangle(30, 40, 180, 50),
+          );
+          fixture.geometry.set(
+            fixture.element("#alpha"),
+            rectangle(20, 25, 220, 80),
+          );
+        },
+      },
+    ));
+
+  for (const locale of translations) {
+    void test(`${host} labels quick actions in ${locale.language || "the default language"}`, () =>
+      feedback(
+        host,
+        async (fixture) => {
+          assert.ok(await action(fixture, "alpha", locale.interest));
+          assert.ok(await action(fixture, "alpha", locale.channel));
+        },
+        { language: locale.language },
+      ));
+  }
+}
+
+void test("mobile feedback uses separate touch targets and catches taps around them", () =>
+  feedback("m.youtube.com", async (fixture) => {
+    const buttons = [
+      await action(fixture, "alpha", interest),
+      await action(fixture, "alpha", channel),
+    ];
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const style = fixture.window.getComputedStyle(panel);
+    for (const button of buttons) {
+      const { width, height } = fixture.window.getComputedStyle(button);
+      assert.equal(width, "44px");
+      assert.equal(height, "44px");
+    }
+    assert.equal(style.gap, "8px");
+    assert.equal(style.padding, "3px");
+    assert.equal(style.pointerEvents, "auto");
+  }));
+
+void test("a mobile feedback panel tap outside either button cannot activate the video card", () =>
+  feedback("m.youtube.com", async (fixture) => {
+    await action(fixture, "alpha", interest);
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const card = fixture.element("#alpha");
+    let cardClicks = 0;
+    card.addEventListener("click", () => cardClicks++);
+    const tap = new fixture.window.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    });
+    assert.equal(panel.dispatchEvent(tap), false);
+    assert.equal(cardClicks, 0);
+    assert.equal(card.dataset["menuOpens"], undefined);
+  }));
+
+void test("desktop feedback remains visible as the pointer moves within a card", () =>
+  feedback("www.youtube.com", async (fixture) => {
+    const card = fixture.element("#alpha");
+    const thumbnail = fixture.element("#alpha a");
+    await fixture.until(() => card.querySelector(".ytt-feedback"));
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const style = Array.from(fixture.document.querySelectorAll("style")).find(
+      (element) => element.textContent.includes(".ytt-feedback-card"),
+    );
+    assert.ok(style);
+    style.textContent = style.textContent.replaceAll(
+      ":hover",
+      "[data-fixture-hover]",
+    );
+    const visibility = () => fixture.window.getComputedStyle(panel).visibility;
+
+    assert.equal(visibility(), "hidden");
+    card.dataset["fixtureHover"] = "";
+    thumbnail.dataset["fixtureHover"] = "";
+    assert.equal(visibility(), "visible");
+    delete thumbnail.dataset["fixtureHover"];
+    assert.equal(visibility(), "visible", "the pointer is still over the card");
+
+    const nativeActions = fixture.document.createElement(
+      "yt-thumbnail-hover-overlay-toggle-actions-view-model",
+    );
+    nativeActions.className =
+      "ytThumbnailHoverOverlayToggleActionsViewModelHidden";
+    thumbnail.append(nativeActions);
+    assert.equal(visibility(), "visible", "the pointer is over the card details");
+    thumbnail.dataset["fixtureHover"] = "";
+    assert.equal(visibility(), "hidden", "the native thumbnail overlay is gated");
+    delete thumbnail.dataset["fixtureHover"];
+    delete card.dataset["fixtureHover"];
+    assert.equal(visibility(), "hidden");
+  }));
+
+void test("desktop feedback retains the desktop control size and click-through spacing", () =>
+  feedback("www.youtube.com", async (fixture) => {
+    const button = await action(fixture, "alpha", interest);
+    const { width, height } = fixture.window.getComputedStyle(button);
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const { gap, pointerEvents } = fixture.window.getComputedStyle(panel);
+    assert.equal(width, "32px");
+    assert.equal(height, "32px");
+    assert.equal(gap, "4px");
+    assert.equal(pointerEvents, "none");
+  }));
+
+void test("inline feedback updates when a native menu is replaced", () =>
+  feedback("m.youtube.com", async (fixture) => {
+    await action(fixture, "alpha", interest);
+    await fixture.evaluate((source) => {
+      const set: unknown = eval(`(${source})`);
+      const item = document.querySelector("#alpha");
+      if (typeof set !== "function" || !item)
+        throw new Error("Missing fixture menu");
+      Reflect.apply(set, null, [
+        item,
+        {
+          actions: [{ label: "Not interested", icon: "HIDE", key: "interest" }],
+        },
+      ]);
+    }, setInlineMenu.toString());
+    await fixture.until(
+      () => !fixture.visible(actionSelector("alpha", channel)),
+    );
+    assert.ok(await action(fixture, "alpha", inlineInterest.label));
+    assert.equal(
+      fixture.visible(actionSelector("alpha", inlineChannel.label)),
+      false,
+    );
+  }));

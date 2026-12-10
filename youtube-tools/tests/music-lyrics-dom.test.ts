@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { withFixture, type Fixture } from "./fixture-dom.ts";
+
+const panel = "ytmusic-tab-renderer";
+const lines = ".youtube-tools-lyrics-viewport button";
+const html = `<ytmusic-app>
+  <ytmusic-player-bar><div class="right-controls-buttons"><yt-icon-button class="volume"></yt-icon-button></div></ytmusic-player-bar>
+  <ytmusic-player-page player-page-open>
+    <div id="movie_player"><video class="html5-main-video" muted></video></div>
+    <ytmusic-tab-renderer id="tab-renderer"><ytmusic-description-shelf-renderer is-track-lyrics-page>
+      <div class="description">Example line<br>Another line</div>
+      <div class="footer">Source: Fictional artist</div>
+    </ytmusic-description-shelf-renderer></ytmusic-tab-renderer>
+  </ytmusic-player-page>
+</ytmusic-app>`;
+
+const browseEndpoint = {
+  browseId: "MPLYfixture0001",
+  browseEndpointContextSupportedConfigs: {
+    browseEndpointContextMusicConfig: {
+      pageType: "MUSIC_PAGE_TYPE_TRACK_LYRICS",
+    },
+  },
+};
+const watchResult = {
+  contents: {
+    singleColumnMusicWatchNextResultsRenderer: {
+      tabbedRenderer: {
+        watchNextTabbedResultsRenderer: {
+          tabs: [{ tabRenderer: { endpoint: { browseEndpoint } } }],
+        },
+      },
+    },
+  },
+};
+const timedLyricsData = ["First line", "Second line"].map(
+  (lyricLine, index) => ({
+    lyricLine,
+    cueRange: {
+      startTimeMilliseconds: index * 1000,
+      endTimeMilliseconds: (index + 1) * 1000,
+    },
+  }),
+);
+const timedLyrics = {
+  contents: {
+    elementRenderer: {
+      newElement: {
+        type: {
+          componentType: {
+            model: { timedLyricsModel: { lyricsData: { timedLyricsData } } },
+          },
+        },
+      },
+    },
+  },
+};
+
+function prepare(fixture: Fixture): void {
+  Reflect.set(fixture.window, "ytcfg", { get: () => "1.0.0" });
+  Object.assign(fixture.element(panel), {
+    data: { endpoint: { browseEndpoint } },
+  });
+  Object.defineProperty(fixture.element("video"), "duration", { value: 20 });
+}
+
+for (const synced of [false, true]) {
+  void test(`Music renders ${synced ? "synced" : "plain"} lyrics through its actual userscript`, async () => {
+    const calls: string[] = [];
+    const mockFetch: typeof fetch = (input, init) => {
+      assert.ok(typeof input === "string");
+      const path = new URL(input, "https://music.youtube.com").pathname;
+      calls.push(path);
+      assert.equal(init?.credentials, "omit");
+      assert.equal(init?.redirect, "error");
+      if (path === "/youtubei/v1/next")
+        return Promise.resolve(Response.json(watchResult));
+      if (path === "/youtubei/v1/browse")
+        return Promise.resolve(Response.json(synced ? timedLyrics : {}));
+      throw new Error(`Unexpected fixture request ${path}`);
+    };
+    await withFixture(
+      {
+        host: "music.youtube.com",
+        html,
+        path: "/watch?v=fixture0001",
+        prepare,
+        fetch: mockFetch,
+      },
+      async (fixture) => {
+        if (synced) {
+          await fixture.until(
+            () => fixture.document.querySelectorAll(lines).length === 2,
+          );
+          const [first, second] = fixture.document.querySelectorAll(lines);
+          assert.equal(first?.getAttribute("aria-current"), "true");
+          const toggle = fixture.element('[aria-label="Lyric word fill"]');
+          assert.equal(toggle.nextElementSibling, fixture.element(".volume"));
+          toggle.click();
+          assert.equal(toggle.getAttribute("aria-pressed"), "false");
+          const video = fixture.document.querySelector("video");
+          assert.ok(video);
+          video.currentTime = 1.25;
+          fixture.signal(video, "timeupdate");
+          assert.equal(first?.hasAttribute("aria-current"), false);
+          assert.equal(second?.getAttribute("aria-current"), "true");
+        } else {
+          await fixture.until(() =>
+            fixture
+              .element(panel)
+              .hasAttribute("data-youtube-tools-plain-lyrics"),
+          );
+          assert.equal(fixture.document.querySelectorAll(lines).length, 0);
+          assert.match(
+            fixture.element(".description").textContent,
+            /Example line/,
+          );
+        }
+        assert.deepEqual(calls, ["/youtubei/v1/next", "/youtubei/v1/browse"]);
+      },
+    );
+  });
+}
