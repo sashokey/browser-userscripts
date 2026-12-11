@@ -4,6 +4,32 @@ import { artifacts, withDom } from './dom.ts';
 import { listing } from './fixtures/listing.ts';
 
 for (const artifact of artifacts) {
+  for (const replaceApp of [false, true]) {
+    void test(`${artifact}: waits for hydration of the ${replaceApp ? 'replacement' : 'initial'} app before inserting filters`, () =>
+      withDom(artifact, listing(), '/category/supermarket-25000/', async (dom, code) => {
+        const app = await dom.find('#__ozon').element();
+        app.setAttribute('data-server-rendered', 'true');
+        dom.run(code);
+        const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => resolve()));
+        await frame();
+        assert.equal(dom.find('[data-ozr]').count(), 0);
+        const current = replaceApp ? app.cloneNode(true) : app;
+        assert.ok(current instanceof dom.window.HTMLElement);
+        if (replaceApp) {
+          app.replaceWith(current);
+          app.removeAttribute('data-server-rendered');
+          await frame();
+          assert.equal(dom.find('[data-ozr]').count(), 0);
+        }
+        current.removeAttribute('data-server-rendered');
+        await dom.control('spinbutton', 'Оценка от').waitFor();
+        const controls = dom.find('[data-ozr]').all();
+        assert.equal(controls.length, 3);
+        await frame();
+        assert.ok(controls.every(control => current.contains(control)));
+      }));
+  }
+
   void test(`${artifact}: resumes after an asynchronous listing root replacement`, () => withDom(artifact, listing(), '/category/example-123/', async (dom, code) => {
       dom.run(code);
       await dom.control('spinbutton', 'Оценка от').waitFor();
