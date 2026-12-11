@@ -1,4 +1,4 @@
-import { mobile, visible } from "./dom.ts";
+import { mobile, read, visible } from "./dom.ts";
 import { feedbackLabels } from "./language.ts";
 
 export const menuMask = "data-ytt-feedback-menu";
@@ -64,19 +64,8 @@ function openedLegacyMenu(
   if (menus.length === 1 && menu?.matches(legacyMenu)) return menu;
 }
 
-function property(value: unknown, key: string): unknown {
-  try {
-    if (value && typeof value === "object") return Reflect.get(value, key);
-  } catch {}
-  return undefined;
-}
-
-function path(value: unknown, ...keys: string[]): unknown {
-  return keys.reduce(property, value);
-}
-
 function rowCommand(data: unknown): unknown {
-  return path(
+  return read(
     data,
     "rendererContext",
     "commandContext",
@@ -86,7 +75,7 @@ function rowCommand(data: unknown): unknown {
 }
 
 function feedbackToken(data: unknown): string | undefined {
-  const token = path(rowCommand(data), "feedbackEndpoint", "feedbackToken");
+  const token = read(rowCommand(data), "feedbackEndpoint", "feedbackToken");
   return typeof token === "string" && token ? token : undefined;
 }
 
@@ -121,7 +110,7 @@ function markFeedbackRows(rows: object[]): MenuMarker | undefined {
     release() {
       for (const { row, id } of marked) {
         try {
-          if (property(row, "targetId") === id)
+          if (read(row, "targetId") === id)
             Reflect.deleteProperty(row, "targetId");
         } catch {}
       }
@@ -133,7 +122,7 @@ function markFeedbackRows(rows: object[]): MenuMarker | undefined {
 }
 
 function inlineMenuItems(trigger: Element | null): unknown[] | undefined {
-  const items = path(
+  const items = read(
     trigger?.closest("button-view-model"),
     "data",
     "onTap",
@@ -150,7 +139,7 @@ function inlineMenuItems(trigger: Element | null): unknown[] | undefined {
 }
 
 function otherMenuCommand(command: object): boolean {
-  const url = path(command, "commandMetadata", "webCommandMetadata", "apiUrl");
+  const url = read(command, "commandMetadata", "webCommandMetadata", "apiUrl");
   const api =
     typeof url === "string"
       ? /^\/youtubei\/v\d+\/([a-z_]+)(?:\/|$)/.exec(url)?.[1]
@@ -163,7 +152,7 @@ function otherMenuCommand(command: object): boolean {
       );
       const [name] = endpoints;
       if (endpoints.length !== 1 || !name) return false;
-      const endpoint = property(command, name);
+      const endpoint = read(command, name);
       return (
         endpoint !== null &&
         typeof endpoint === "object" &&
@@ -173,11 +162,11 @@ function otherMenuCommand(command: object): boolean {
       return false;
     }
   }
-  const signal = property(command, "signalServiceEndpoint");
-  const clientActions = property(signal, "actions");
-  const strategy = path(command, "showSheetCommand", "panelLoadingStrategy");
+  const signal = read(command, "signalServiceEndpoint");
+  const clientActions = read(signal, "actions");
+  const strategy = read(command, "showSheetCommand", "panelLoadingStrategy");
   return (
-    (property(signal, "signal") === "CLIENT_SIGNAL" &&
+    (read(signal, "signal") === "CLIENT_SIGNAL" &&
       Array.isArray(clientActions) &&
       clientActions.length > 0) ||
     Boolean(
@@ -192,13 +181,13 @@ export function availableActions(element: Element): Set<Action> | undefined {
   if (!items?.length) return;
   const available = new Set<Action>();
   for (const item of items) {
-    const download = property(item, "downloadListItemViewModel");
+    const download = read(item, "downloadListItemViewModel");
     if (download && typeof download === "object" && !Array.isArray(download))
       continue;
-    const row = property(item, "listItemViewModel");
+    const row = read(item, "listItemViewModel");
     const command = rowCommand(row);
     if (!command || typeof command !== "object") return;
-    const image = path(
+    const image = read(
       row,
       "leadingImage",
       "sources",
@@ -207,12 +196,12 @@ export function availableActions(element: Element): Set<Action> | undefined {
       "imageName",
     );
     const byIcon = actions.find((action) => image === menuIcons[action]);
-    if (!property(command, "feedbackEndpoint")) {
+    if (!read(command, "feedbackEndpoint")) {
       if (!byIcon && otherMenuCommand(command)) continue;
       return;
     }
     if (!feedbackToken(row)) return;
-    const title = path(row, "title", "content");
+    const title = read(row, "title", "content");
     const label = typeof title === "string" ? normalize(title) : undefined;
     const action =
       byIcon ??
@@ -229,7 +218,7 @@ function menuIdentity(trigger: HTMLElement): MenuIdentity {
   const tokens = new Set<string>();
   const candidates: object[] = [];
   for (const item of inlineMenuItems(trigger) ?? []) {
-    const row = property(item, "listItemViewModel");
+    const row = read(item, "listItemViewModel");
     if (!row || typeof row !== "object") continue;
     const token = feedbackToken(row);
     if (!token) continue;
@@ -247,8 +236,8 @@ function menuOwner(
 ): "anchor" | "row" | "conflict" | undefined {
   const { item, trigger } = operation;
   const targets = [
-    property(menu, "positionTarget"),
-    property(menu.closest("tp-yt-iron-dropdown"), "positionTarget"),
+    read(menu, "positionTarget"),
+    read(menu.closest("tp-yt-iron-dropdown"), "positionTarget"),
   ];
   const anchor = targets.find(
     (node) =>
@@ -265,7 +254,7 @@ function menuOwner(
   const present = tokens.size
     ? [...menu.querySelectorAll(nativeRow)]
         .filter(visible)
-        .flatMap((row) => feedbackToken(property(row, "data")) ?? [])
+        .flatMap((row) => feedbackToken(read(row, "data")) ?? [])
     : [];
   if (present.some((token) => !tokens.has(token))) return "conflict";
   if (anchor instanceof Element) return "anchor";
@@ -436,7 +425,7 @@ function close(menu: Element): void {
     return;
   }
   const dropdown = exclusiveParent(menu, "tp-yt-iron-dropdown");
-  const dismiss = property(dropdown, "close");
+  const dismiss = read(dropdown, "close");
   if (typeof dismiss === "function") Reflect.apply(dismiss, dropdown, []);
 }
 
@@ -558,7 +547,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         if (!entry || owner === "conflict" || !owner) return;
         if (owner === "anchor") return entry;
         const row = entry.closest(nativeRow) ?? entry;
-        const token = feedbackToken(property(row, "data"));
+        const token = feedbackToken(read(row, "data"));
         if (
           token
             ? identity.tokens.has(token)

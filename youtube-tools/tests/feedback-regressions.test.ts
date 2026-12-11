@@ -372,6 +372,33 @@ void test("desktop feedback retains the desktop control size and click-through s
     assert.equal(pointerEvents, "none");
   }));
 
+void test("a throwing inline menu getter leaves the owned native action usable", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const view = fixture.element("#alpha button-view-model");
+      Object.assign(view, {
+        data: {
+          get onTap(): never {
+            throw new Error("Menu metadata unavailable");
+          },
+        },
+      });
+      const target = fixture.element("#alpha");
+      (await action(fixture, "alpha", interest)).click();
+      await fixture.settle();
+      assert.equal(target.dataset["selection"], "interest:/watch?v=fixture0001");
+      assert.equal(target.dataset["nativeClicks"], "1");
+    },
+    {
+      menu: {
+        rows: [
+          { key: "interest", label: interest, icon: interestIcon, modelIcon: "HIDE" },
+        ],
+      },
+    },
+  ));
+
 void test("inline feedback updates when a native menu is replaced", () =>
   feedback("m.youtube.com", async (fixture) => {
     await action(fixture, "alpha", interest);
