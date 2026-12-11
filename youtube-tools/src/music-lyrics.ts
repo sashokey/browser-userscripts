@@ -128,7 +128,7 @@ export function musicLyrics(
       });
       fillToggle = button;
     }
-    if (fillToggle.nextElementSibling !== volume) volume.before(fillToggle);
+    if (volume.nextElementSibling !== fillToggle) volume.after(fillToggle);
   }
 
   function stopLookup(): void {

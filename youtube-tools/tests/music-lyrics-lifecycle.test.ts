@@ -94,11 +94,11 @@ class Element extends EventTarget {
     return siblings?.[siblings.indexOf(this) + 1];
   }
 
-  before(child: Element): void {
+  after(child: Element): void {
     const parent = this.parentElement;
     if (!parent) return;
     child.remove();
-    parent.children.splice(parent.children.indexOf(this), 0, child);
+    parent.children.splice(parent.children.indexOf(this) + 1, 0, child);
     child.parentElement = parent;
   }
 
@@ -407,16 +407,16 @@ async function fixture(context: TestContext, abortFetch = false) {
   };
 }
 
-void test("places one lyric word fill toggle before volume and keeps its setting across tracks", async (context) => {
+void test("places one lyric word fill toggle after volume and keeps its setting across tracks", async (context) => {
   const scene = await fixture(context);
   scene.exposeVolume();
   scene.start();
   await nextTurn();
   scene.resolve(timed("First track"));
   await nextTurn();
-  const [toggle, volume] = scene.controls.children;
-  assert.ok(toggle && toggle !== scene.volume);
+  const [volume, toggle] = scene.controls.children;
   assert.equal(volume, scene.volume);
+  assert.ok(toggle && toggle !== scene.volume);
   assert.equal(toggle.getAttribute("aria-pressed"), "true");
   toggle.dispatchEvent(new Event("click"));
   const disabled = "data-youtube-tools-lyrics-fill-off";
@@ -426,7 +426,7 @@ void test("places one lyric word fill toggle before volume and keeps its setting
   scene.start();
   await nextTurn();
   assert.equal(scene.view()?.hasAttribute(disabled), true);
-  assert.deepEqual(scene.controls.children, [toggle, volume]);
+  assert.deepEqual(scene.controls.children, [volume, toggle]);
   toggle.dispatchEvent(new Event("click"));
   assert.equal(scene.view()?.hasAttribute(disabled), false);
   scene.close();

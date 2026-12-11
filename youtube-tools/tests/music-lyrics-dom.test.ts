@@ -5,7 +5,10 @@ import { withFixture, type Fixture } from "./fixture-dom.ts";
 const panel = "ytmusic-tab-renderer";
 const lines = ".youtube-tools-lyrics-viewport button";
 const html = `<ytmusic-app>
-  <ytmusic-player-bar><div class="right-controls-buttons"><yt-icon-button class="volume"></yt-icon-button></div></ytmusic-player-bar>
+  <ytmusic-player-bar><div class="right-controls">
+    <tp-yt-paper-slider id="volume-slider"></tp-yt-paper-slider>
+    <div class="right-controls-buttons"><yt-icon-button class="volume"></yt-icon-button></div>
+  </div></ytmusic-player-bar>
   <ytmusic-player-page player-page-open>
     <div id="movie_player"><video class="html5-main-video" muted></video></div>
     <ytmusic-tab-renderer id="tab-renderer"><ytmusic-description-shelf-renderer is-track-lyrics-page>
@@ -96,7 +99,13 @@ for (const synced of [false, true]) {
           const [first, second] = fixture.document.querySelectorAll(lines);
           assert.equal(first?.getAttribute("aria-current"), "true");
           const toggle = fixture.element('[aria-label="Lyric word fill"]');
-          assert.equal(toggle.nextElementSibling, fixture.element(".volume"));
+          const volume = fixture.element(".volume");
+          assert.equal(
+            volume.parentElement?.previousElementSibling,
+            fixture.element("#volume-slider"),
+          );
+          assert.equal(volume.previousElementSibling, null);
+          assert.equal(volume.nextElementSibling, toggle);
           toggle.click();
           assert.equal(toggle.getAttribute("aria-pressed"), "false");
           const video = fixture.document.querySelector("video");
