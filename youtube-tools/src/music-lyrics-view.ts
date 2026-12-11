@@ -5,7 +5,7 @@ export const activeLyricsPanel = "data-youtube-tools-synced-lyrics";
 export const pendingLyricsPanel = "data-youtube-tools-lyrics-pending";
 export const plainLyricsPanel = "data-youtube-tools-plain-lyrics";
 const plainLyricsViewport = "data-youtube-tools-plain-lyrics-viewport";
-export const lyricsFillOff = "data-youtube-tools-lyrics-fill-off";
+const lyricsFillOff = "data-youtube-tools-lyrics-fill-off";
 export const lyricsFillToggle = "data-youtube-tools-lyrics-fill-toggle";
 const shelfSelector =
   "ytmusic-description-shelf-renderer[is-track-lyrics-page]";
@@ -341,8 +341,10 @@ export function renderLyrics(
   video: HTMLVideoElement,
   lyrics: readonly TimedLyric[],
   signal: AbortSignal,
-): HTMLElement {
+  fillEnabled = true,
+) {
   const viewport = document.createElement("div");
+  if (!fillEnabled) viewport.setAttribute(lyricsFillOff, "");
   viewport.className = viewportClass;
   viewport.tabIndex = 0;
   const list = document.createElement("div");
@@ -497,11 +499,11 @@ export function renderLyrics(
       elapsed <= cueContinuityLimit;
     if (nextActive !== active) {
       active?.removeAttribute("aria-current");
-      active?.style.removeProperty(progressProperty);
+      if (fillEnabled) active?.style.removeProperty(progressProperty);
       nextActive?.setAttribute("aria-current", "true");
       active = nextActive;
     }
-    if (active && !reducedMotion.matches) {
+    if (active && fillEnabled && !reducedMotion.matches) {
       const end = Math.min(line.end, lyrics[index + 1]?.start ?? line.end);
       fillText(active, time, line.start, end);
     }
@@ -589,5 +591,12 @@ export function renderLyrics(
     window.addEventListener(event, activateWithKey, { capture: true, signal });
   resize();
   watchPosition(video, () => update(true), () => !reducedMotion.matches, signal);
-  return viewport;
+  function setWordFill(enabled: boolean): void {
+    fillEnabled = enabled;
+    viewport.toggleAttribute(lyricsFillOff, !enabled);
+    if (enabled) update(false);
+    else active?.style.removeProperty(progressProperty);
+  }
+
+  return { viewport, setWordFill };
 }

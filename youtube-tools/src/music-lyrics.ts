@@ -4,7 +4,6 @@ import type { TimedLyric } from "./music-lyrics-data.ts";
 import {
   activeLyricsPanel,
   followPlainLyrics,
-  lyricsFillOff,
   lyricsFillToggle,
   pendingLyricsPanel,
   plainLyricsPanel,
@@ -31,7 +30,7 @@ type Presentation = {
   video: HTMLVideoElement;
   lookup: Lookup;
   controller: AbortController;
-  viewport?: HTMLElement;
+  synced?: ReturnType<typeof renderLyrics>;
   updatePlain?: () => void;
 };
 
@@ -124,7 +123,7 @@ export function musicLyrics(
       button.addEventListener("click", () => {
         fillEnabled = !fillEnabled;
         button.setAttribute("aria-pressed", String(fillEnabled));
-        presentation?.viewport?.toggleAttribute(lyricsFillOff, !fillEnabled);
+        presentation?.synced?.setWordFill(fillEnabled);
       });
       fillToggle = button;
     }
@@ -142,7 +141,7 @@ export function musicLyrics(
     presentation.panel.removeAttribute(activeLyricsPanel);
     presentation.panel.removeAttribute(pendingLyricsPanel);
     presentation.panel.removeAttribute(plainLyricsPanel);
-    presentation.viewport?.remove();
+    presentation.synced?.viewport.remove();
     presentation = undefined;
   }
 
@@ -235,16 +234,16 @@ export function musicLyrics(
       );
       presentation.updatePlain();
     }
-    if (lyrics && !presentation.viewport) {
-      presentation.viewport = renderLyrics(
+    if (lyrics && !presentation.synced) {
+      presentation.synced = renderLyrics(
         panel,
         video,
         lyrics,
         presentation.controller.signal,
+        fillEnabled,
       );
-      presentation.viewport.toggleAttribute(lyricsFillOff, !fillEnabled);
     }
-    const viewport = presentation.viewport;
+    const viewport = presentation.synced?.viewport;
     if (viewport && viewport.parentElement !== panel) panel.append(viewport);
   }
 

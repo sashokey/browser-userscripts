@@ -96,7 +96,8 @@ for (const synced of [false, true]) {
           await fixture.until(
             () => fixture.document.querySelectorAll(lines).length === 2,
           );
-          const [first, second] = fixture.document.querySelectorAll(lines);
+          const [first, second] = fixture.document.querySelectorAll<HTMLButtonElement>(lines);
+          assert.ok(first && second);
           assert.equal(first?.getAttribute("aria-current"), "true");
           const toggle = fixture.element('[aria-label="Lyric word fill"]');
           const volume = fixture.element(".volume");
@@ -110,10 +111,19 @@ for (const synced of [false, true]) {
           assert.equal(toggle.getAttribute("aria-pressed"), "false");
           const video = fixture.document.querySelector("video");
           assert.ok(video);
+          const progress = "--youtube-tools-lyrics-progress";
+          video.currentTime = 0.6;
+          fixture.signal(video, "timeupdate");
+          assert.equal(first.style.getPropertyValue(progress), "");
           video.currentTime = 1.25;
           fixture.signal(video, "timeupdate");
           assert.equal(first?.hasAttribute("aria-current"), false);
-          assert.equal(second?.getAttribute("aria-current"), "true");
+          assert.equal(second.getAttribute("aria-current"), "true");
+          assert.equal(second.style.getPropertyValue(progress), "");
+          toggle.click();
+          assert.equal(second.style.getPropertyValue(progress), "25%");
+          toggle.click();
+          assert.equal(second.style.getPropertyValue(progress), "");
         } else {
           await fixture.until(() =>
             fixture
