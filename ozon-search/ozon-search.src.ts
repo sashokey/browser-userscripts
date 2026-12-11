@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      9
+// @version      11
 // @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -51,6 +51,7 @@
   let focus: { offset: number; index: number; start: number | null; end: number | null } | null = null;
   let frame = 0, timer: number | undefined, serial = 0;
   const observedWidgets = new Set<HTMLElement>();
+  const hydratedPrices = new WeakSet<Element>();
   let activeRoot: HTMLElement | null = null;
   let routeRoot: HTMLElement | null = null;
   let freshOnly = false;
@@ -122,10 +123,19 @@
     return input;
   }
 
+  function priceReady(widget: HTMLElement, range: Element) {
+    if (hydratedPrices.has(range)) return true;
+    if (!widget.style.minHeight && range.querySelector('input[type="text"][value]')) return false;
+    hydratedPrices.add(range);
+    return true;
+  }
+
   function mountDelivery() {
     const anchors = new Map<HTMLElement, boolean>();
     if (isFresh()) {
       for (const widget of document.querySelectorAll<HTMLElement>(FILTERS)) {
+        const range = widget.querySelector(PRICE);
+        if (range && validPrice(range) && !priceReady(widget, range)) continue;
         const panel = [...panels.values()].find(p => p.offset === 2 && p.root.isConnected && widget.contains(p.root));
         anchors.set(panel?.root || widget, !panel);
       }
@@ -376,6 +386,8 @@
 
   function mount(range: HTMLElement) {
     if (range.closest('[data-ozr]') || !validPrice(range)) return;
+    const filters = range.closest<HTMLElement>(FILTERS);
+    if (filters && !priceReady(filters, range)) return;
     let block = range.parentElement;
     const widget = range.closest('[data-widget]');
     while (block && block !== widget && !/^Цена(?:\s|$)/.test(block.firstElementChild?.textContent?.trim() || '')) block = block.parentElement;
@@ -583,7 +595,7 @@
   function observeWidget(widget: HTMLElement) {
     if (observedWidgets.has(widget)) return;
     observedWidgets.add(widget);
-    widgetObserver.observe(widget, { childList: true, subtree: true, characterData: true, attributeFilter: ['disabled', 'readonly', 'href', 'hidden', 'aria-hidden', 'style', 'filter-key', 'filterkey', 'type', 'title', 'class'] });
+    widgetObserver.observe(widget, { childList: true, subtree: true, characterData: true, attributeFilter: ['disabled', 'readonly', 'value', 'href', 'hidden', 'aria-hidden', 'style', 'filter-key', 'filterkey', 'type', 'title', 'class'] });
   }
 
   const structureObserver = new MutationObserver(records => {
