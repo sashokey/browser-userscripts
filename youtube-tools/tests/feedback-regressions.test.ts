@@ -160,6 +160,36 @@ for (const host of hosts) {
       { menu: { unrelatedPopup: true } },
     ));
 
+  void test(`${host} refuses a delayed menu after the card changes back to its original URL`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        const card = fixture.element("#alpha");
+        const anchor = fixture.element("#alpha a");
+        const original = anchor.getAttribute("href");
+        assert.ok(original);
+        (await action(fixture, "alpha", interest)).click();
+        anchor.setAttribute("href", "/watch?v=fixture0003");
+        anchor.setAttribute("href", original);
+        await fixture.settle();
+        fixture.signal(card, "fixture-open-native-menu");
+        await fixture.settle();
+        assert.equal(card.dataset["menuOpens"], "1");
+        assert.equal(card.dataset["nativeClicks"], undefined);
+      },
+      { menu: { delayed: true } },
+    ));
+
+  void test(`${host} ignores a missing native feedback trigger`, () =>
+    feedback(host, async (fixture) => {
+      const button = await action(fixture, "alpha", interest);
+      fixture.element("#alpha .fixture-trigger").remove();
+      button.click();
+      await fixture.settle();
+      assert.equal(button.hasAttribute("data-unavailable"), true);
+      assert.equal(fixture.element("#alpha").dataset["menuOpens"], undefined);
+    }));
+
   void test(`${host} cancels delayed feedback when its card is recycled`, () =>
     feedback(
       host,
