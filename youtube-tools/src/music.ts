@@ -1,3 +1,11 @@
+import {
+  allowsQueueTrack,
+  decidePlayback,
+  playbackMethods,
+  type PlaybackMethod,
+  type Selection,
+  type Track,
+} from "./music-playback.ts";
 import { navigation, observeAppTree, read } from "./dom.ts";
 import { libraryItem, libraryMutation, musicLibrary } from "./music-library.ts";
 import { musicLyrics } from "./music-lyrics.ts";
@@ -12,17 +20,8 @@ const musicRows =
 const filtered = "data-youtube-tools-video";
 const blocked = "data-youtube-tools-blocked";
 const queueSelector = "ytmusic-player-queue,ytmusic-player-queue-item";
-const playbackMethods = [
-  "loadVideoByPlayerVars",
-  "cueVideoByPlayerVars",
-  "enqueueVideoByPlayerVars",
-  "playVideo",
-] as const;
-type PlaybackMethod = (typeof playbackMethods)[number];
 const queueTimeout = 8000;
 
-type Track = { id: string; allowed: boolean | undefined };
-type Selection = { id: string; index: number; item: unknown; list?: string };
 type Refill = {
   tokens: Set<string>;
   request: unknown;
@@ -179,21 +178,6 @@ function queueList(item: unknown): string | undefined {
       "watchEndpoint",
       "playlistId",
     ),
-  );
-}
-
-function allowsQueueTrack(
-  track: Track | undefined,
-  index: number,
-  list: string | undefined,
-  selection: Selection | undefined,
-): boolean {
-  return (
-    track?.allowed ??
-    (track !== undefined &&
-      selection?.id === track.id &&
-      selection.index === index &&
-      selection.list === list)
   );
 }
 
@@ -363,17 +347,16 @@ export function music(): void {
     owner: object,
     player: object,
     target: string,
-    load: Load,
-  ): boolean {
-    if (!load.replay) return false;
-    const list = load.list ?? currentList();
-    const replay = load.replay;
+    requestedList: string | undefined,
+    replay: () => void,
+  ): void {
+    const list = requestedList ?? currentList();
     const initialUrl = location.href;
     let pausedPrevious = false;
     let committedList: string | undefined;
     const retry = () => resume(false);
     function pauseDisplacedSong(): void {
-      if (pausedPrevious || load.list || watchList() || watchId() !== target)
+      if (pausedPrevious || requestedList || watchList() || watchId() !== target)
         return;
       const playing = id(read(invoke(player, "getVideoData"), "video_id"));
       if (!playing || playing === target) return;
@@ -391,7 +374,7 @@ export function music(): void {
         watchId() === target &&
         (committedList
           ? routeList === committedList
-          : !load.list || !routeList || routeList === load.list);
+          : !requestedList || !routeList || routeList === requestedList);
       const opening =
         location.pathname === "/playlist" && !!list && currentList() === list;
       if (
@@ -409,7 +392,7 @@ export function music(): void {
         const row = items(owner)[currentIndex(owner)];
         const track = queueTrack(row);
         const rowList = queueList(row);
-        const expectedList = load.list ?? routeList;
+        const expectedList = requestedList ?? routeList;
         if (
           track?.id === target &&
           (!expectedList ||
@@ -443,15 +426,16 @@ export function music(): void {
       },
     };
     pauseDisplacedSong();
-    return true;
   }
 
-  function stopDirectClip(player: object, target: string): boolean {
-    if (watchId() !== target || watchList()) return false;
+  function isDirectWatch(target: string): boolean {
+    return watchId() === target && !watchList();
+  }
+
+  function stopDirectClip(player: object): void {
     stopPending();
     block(true);
     invoke(player, "pauseVideo");
-    return true;
   }
 
   function preserveSelection(
@@ -586,9 +570,11 @@ export function music(): void {
     if (
       !listlessStart &&
       (!request.list || location.href !== request.initialUrl) &&
-      stopDirectClip(request.player, request.id)
-    )
+      isDirectWatch(request.id)
+    ) {
+      stopDirectClip(request.player);
       return;
+    }
     if (!listlessStart && !matchesWatch(request)) {
       stopPending();
       return;
@@ -661,14 +647,14 @@ export function music(): void {
     if (!repeat) finishQueueBoundary(request, rows);
   }
 
-  function allow(
+  function planPlayback(
     owner: object,
     player: object,
     target: string,
     method: PlaybackMethod,
     verified?: boolean,
     load?: Load,
-  ): boolean {
+  ) {
     const rows = items(owner);
     const current = currentIndex(owner);
     const selected = queueTrack(rows[current]);
@@ -688,6 +674,26 @@ export function music(): void {
     const result = queueTrack(rows[next]);
     const routeList = requestList ?? queueList(rows[next]) ?? watchList();
     const confirmed = verified ?? playerTrack(player, target);
+    const action = decidePlayback({
+      method,
+      track: result,
+      index: next,
+      list: routeList,
+      previous,
+      confirmed: confirmed ?? confirmedTracks.get(target),
+      direct: !requestList && isDirectWatch(target),
+      canReplay: !!load?.replay,
+    });
+    return {
+      owner, player, target, method, load, verified, confirmed,
+      rows, current, selected, next, routeList, requestList, action,
+      forward: action === "play" || action === "prepare",
+    };
+  }
+
+  type PlaybackPlan = ReturnType<typeof planPlayback>;
+
+  function recordTrackType(target: string, confirmed: boolean | undefined): void {
     if (confirmed !== undefined && confirmedTracks.get(target) !== confirmed) {
       confirmedTracks.set(target, confirmed);
       const root = app;
@@ -696,47 +702,56 @@ export function music(): void {
           root.querySelectorAll(musicRows).forEach(update);
       });
     }
-    const known = confirmedTracks.get(target) ?? result?.allowed;
-    const allowed = known ?? allowsQueueTrack(result, next, routeList, previous);
+  }
+
+  function applyPlayback(plan: PlaybackPlan): void {
+    const { owner, player, target, load } = plan;
+    recordTrackType(target, plan.confirmed);
+    switch (plan.action) {
+      case "prepare":
+      case "reject":
+        return;
+      case "play":
+        acceptSong(plan);
+        return;
+      case "pause":
+        stopDirectClip(player);
+        return;
+      case "defer":
+        if (load?.replay) deferLoad(owner, player, target, load.list, load.replay);
+        stopPending();
+        if (!previous || previous.id === target || watchId() === target) block(true);
+        return;
+      case "skip":
+        skipClip(plan);
+    }
+  }
+
+  function acceptSong(plan: PlaybackPlan): void {
+    const { method, target, current, routeList, rows, next } = plan;
+    block(false);
+    const active = pending;
     if (
-      method === "enqueueVideoByPlayerVars" ||
-      method === "cueVideoByPlayerVars"
+      method === "playVideo" &&
+      active?.origin?.id === target &&
+      (current === active.origin.index || current === active.index) &&
+      matchesWatch(active)
     )
-      return allowed;
-    if (allowed) {
-      block(false);
-      const active = pending;
-      if (
-        method === "playVideo" &&
-        active?.origin?.id === target &&
-        (current === active.origin.index || current === active.index) &&
-        matchesWatch(active)
-      )
-        return true;
-      stopPending();
-      if (previous?.list !== routeList) prior = undefined;
-      else if (previous?.id !== target) prior = previous;
-      previous = {
-        id: target,
-        index: next,
-        item: rows[next],
-        ...(routeList ? { list: routeList } : {}),
-      };
-      return true;
-    }
-    if (known === false && !requestList && stopDirectClip(player, target))
-      return false;
-    if (
-      load?.replay &&
-      (next < 0 || known === undefined) &&
-      deferLoad(owner, player, target, load)
-    ) {
-      stopPending();
-      if (!previous || previous.id === target || watchId() === target)
-        block(true);
-      return false;
-    }
-    if (!requestList && stopDirectClip(player, target)) return false;
+      return;
+    stopPending();
+    if (previous?.list !== routeList) prior = undefined;
+    else if (previous?.id !== target) prior = previous;
+    previous = {
+      id: target,
+      index: next,
+      item: rows[next],
+      ...(routeList ? { list: routeList } : {}),
+    };
+  }
+
+  function skipClip(plan: PlaybackPlan): void {
+    const { owner, player, target, method, rows, selected, next, routeList,
+      requestList, verified, confirmed } = plan;
     if (confirmedTracks.get(target) === false && previous?.id === target) {
       previous =
         prior && confirmedTracks.get(prior.id) !== false ? prior : undefined;
@@ -765,7 +780,7 @@ export function music(): void {
       previous = { ...previous, index: old };
     if (next < 0) {
       stopPending();
-      return false;
+      return;
     }
     const step = skipDirection(old, next, rows.length, repeatAll());
     const recoverClip =
@@ -783,7 +798,7 @@ export function music(): void {
     ) {
       if (recoverClip) active.recoverClip = true;
       queueMicrotask(() => advance(active));
-      return false;
+      return;
     }
     stopPending();
     const request: Pending = {
@@ -801,7 +816,6 @@ export function music(): void {
     };
     pending = request;
     queueMicrotask(() => advance(request));
-    return false;
   }
 
   function guard(owner: object, player: object): void {
@@ -855,6 +869,7 @@ export function music(): void {
                 block(false);
                 return result;
               }
+              let load: Load | undefined;
               if (name === "loadVideoByPlayerVars") {
                 stopDeferredLoad();
                 if (target) {
@@ -870,19 +885,20 @@ export function music(): void {
                     guard(owner, player);
                     const current = patched.get(player)?.get(name);
                     const original = current?.original;
-                    if (
-                      typeof original === "function" &&
-                      read(player, name) === current?.wrapper &&
-                      allow(owner, player, target, name, undefined, { list })
-                    )
-                      Reflect.apply(original, receiver, args);
+                    if (typeof original !== "function" || read(player, name) !== current?.wrapper)
+                      return;
+                    const retry = planPlayback(owner, player, target, name, undefined, { list });
+                    applyPlayback(retry);
+                    if (retry.forward) Reflect.apply(original, receiver, args);
                   };
-                  if (
-                    !allow(owner, player, target, name, undefined, { list, replay })
-                  )
-                    return;
+                  load = { list, replay };
                 }
-              } else if (target && !allow(owner, player, target, name)) return;
+              }
+              if (target) {
+                const plan = planPlayback(owner, player, target, name, undefined, load);
+                applyPlayback(plan);
+                if (!plan.forward) return;
+              }
             }
             const result: unknown = Reflect.apply(method, receiver, args);
             return result;
@@ -1011,10 +1027,11 @@ export function music(): void {
         if (
           pending &&
           !matchesWatch(pending) &&
-          !matchesListlessStart(pending) &&
-          !stopDirectClip(pending.player, pending.id)
-        )
-          stopPending();
+          !matchesListlessStart(pending)
+        ) {
+          if (isDirectWatch(pending.id)) stopDirectClip(pending.player);
+          else stopPending();
+        }
         deferredLoad?.retry();
         restorePlayback();
       }, appLifetime.signal);
@@ -1046,9 +1063,11 @@ export function music(): void {
       const target = playing ?? watchId();
       if (!target) return;
       const verified = playerTrack(player, target);
-      const allowed = queue
-        ? allow(queue, currentPlayer ?? player, target, "playVideo", verified)
-        : (verified ?? false);
+      const plan = queue
+        ? planPlayback(queue, currentPlayer ?? player, target, "playVideo", verified)
+        : undefined;
+      if (plan) applyPlayback(plan);
+      const allowed = plan?.forward ?? verified ?? false;
       block(!allowed);
       if (!allowed) video.pause();
     },
