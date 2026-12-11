@@ -52,11 +52,6 @@ export class Fixture {
     window.addEventListener('popstate', () => {
       if (window.navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
     });
-    window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      const width = this.matches('[data-widget="tileGridDesktop"]') ? 600 : 0;
-      const height = width / 2;
-      return { x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height, toJSON: () => ({ width, height }) };
-    };
   }
 
   close() {

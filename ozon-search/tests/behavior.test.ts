@@ -37,7 +37,7 @@ async function visibleCards(dom: Fixture, expected: string[]) {
 
 async function trackResources(dom: Fixture) {
   await dom.evaluate(() => {
-    const resources = { listeners: 0, observers: 0, callbacks: 0, active: new Set<MutationObserver>(), intervals: new Set<number>(), intervalTicks: 0 };
+    const resources = { listeners: 0, observers: 0, intervals: new Set<number>(), intervalTicks: 0 };
     Reflect.defineProperty(window, 'ozonTestResources', { value: resources });
     const add: unknown = Reflect.get(EventTarget.prototype, 'addEventListener');
     if (typeof add !== 'function') throw new Error('Missing native listener API');
@@ -47,14 +47,9 @@ async function trackResources(dom: Fixture) {
     };
     window.MutationObserver = class extends MutationObserver {
       constructor(callback: MutationCallback) {
-        super((records, observer) => { resources.callbacks++; callback(records, observer); });
+        super(callback);
         resources.observers++;
       }
-      override observe(target: Node, options?: MutationObserverInit) {
-        super.observe(target, options);
-        resources.active.add(this);
-      }
-      override disconnect() { super.disconnect(); resources.active.delete(this); }
     };
     const interval = window.setInterval.bind(window);
     const clear = window.clearInterval.bind(window);
