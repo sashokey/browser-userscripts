@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      8
+// @version      9
 // @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -50,6 +50,7 @@
   let draft: { offset: number; values: string[]; due?: number } | null = null;
   let focus: { offset: number; index: number; start: number | null; end: number | null } | null = null;
   let frame = 0, timer: number | undefined, serial = 0;
+  const observedWidgets = new Set<HTMLElement>();
   let activeRoot: HTMLElement | null = null;
   let routeRoot: HTMLElement | null = null;
   let freshOnly = false;
@@ -530,7 +531,7 @@
       }
     }
     for (const scope of dirty) {
-      if (scope instanceof Node && scope !== document && !scope.isConnected) continue;
+      if (scope !== document && (!scope.isConnected || dirty.has(document) || hasDirtyAncestor(scope))) continue;
       scan(scope, PRICE, mount);
       scan(scope, CARD, card => {
         const next = metrics(card);
@@ -542,15 +543,22 @@
     apply();
   }
 
-  function schedule(scope: ParentNode) {
+  function hasDirtyAncestor(scope: ParentNode) {
+    for (let parent = scope.parentElement; parent; parent = parent.parentElement) {
+      if (dirty.has(parent)) return true;
+    }
+    return false;
+  }
+
+  function schedule(scope?: ParentNode) {
     if (!activeRoot) return;
-    dirty.add(scope);
+    if (scope) dirty.add(scope);
     if (!frame) frame = requestAnimationFrame(flush);
   }
 
   for (const name of ['input', 'focusin', 'focusout', 'keydown', 'click']) document.addEventListener(name, onEvent);
   document.addEventListener('click', captureCart, true);
-  const widgetObserver = new MutationObserver(records => {
+  function onWidgetChanges(records: MutationRecord[]) {
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
       if (!target || target.closest('[data-ozr], [data-ozr-empty]')) continue;
@@ -566,31 +574,54 @@
       else if (card) schedule(card);
       else if (grid && target !== grid && record.type === 'attributes') schedule(target);
       else for (const node of record.addedNodes) if (node instanceof HTMLElement) schedule(node);
-      if (record.removedNodes.length && grid) schedule(target);
-    }
-  });
-  const structureObserver = new MutationObserver(records => {
-    for (const record of records) {
-      const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (target?.closest('[data-ozr], [data-ozr-empty]')) continue;
-      if (record.type === 'attributes') {
-        if (record.attributeName === 'data-widget') { observeWidgets(); schedule(document); }
-        else if (target && (target.matches(GRID) || target.querySelector(GRID))) schedule(target);
-        continue;
-      }
-      const selector = PRICE + ', ' + WIDGETS;
-      const changed = [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && !node.matches('[data-ozr], [data-ozr-empty]') && (node.matches(selector) || !!node.querySelector(selector)));
-      if (changed) { observeWidgets(); schedule(document); }
-    }
-  });
-
-  function observeWidgets() {
-    widgetObserver.disconnect();
-    if (!activeRoot) return;
-    for (const widget of activeRoot.querySelectorAll(WIDGETS)) {
-      widgetObserver.observe(widget, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'readonly', 'href', 'hidden', 'aria-hidden', 'style', 'filter-key', 'filterkey', 'type', 'title', 'class'] });
+      if (record.removedNodes.length && grid) schedule();
     }
   }
+
+  const widgetObserver = new MutationObserver(onWidgetChanges);
+
+  function observeWidget(widget: HTMLElement) {
+    if (observedWidgets.has(widget)) return;
+    observedWidgets.add(widget);
+    widgetObserver.observe(widget, { childList: true, subtree: true, characterData: true, attributeFilter: ['disabled', 'readonly', 'href', 'hidden', 'aria-hidden', 'style', 'filter-key', 'filterkey', 'type', 'title', 'class'] });
+  }
+
+  const structureObserver = new MutationObserver(records => {
+    let removed = false;
+    for (const record of records) {
+      const target = record.target;
+      if (!(target instanceof Element) || target.closest('[data-ozr], [data-ozr-empty]')) continue;
+      if (record.type === 'attributes') {
+        if (record.attributeName === 'data-widget') {
+          if (!(target instanceof HTMLElement)) continue;
+          if (target.matches(WIDGETS)) {
+            observeWidget(target);
+            schedule(target);
+          } else if (observedWidgets.has(target)) removed = true;
+        } else if (target.matches(GRID) || target.querySelector(GRID)) schedule(target);
+        continue;
+      }
+      for (const node of record.addedNodes) {
+        if (!(node instanceof HTMLElement) || node.matches('[data-ozr], [data-ozr-empty]')) continue;
+        if (node.matches(WIDGETS) || node.querySelector(WIDGETS)) {
+          scan(node, WIDGETS, observeWidget);
+          schedule(node);
+        } else if (node.matches(PRICE) || node.querySelector(PRICE)) schedule(node);
+      }
+      for (const node of record.removedNodes) {
+        if (!(node instanceof Element) || node.matches('[data-ozr], [data-ozr-empty]')) continue;
+        if (node.matches(WIDGETS) || node.querySelector(WIDGETS)) removed = true;
+        else if (node.matches(PRICE) || node.querySelector(PRICE)) schedule();
+      }
+    }
+    if (removed) {
+      onWidgetChanges(widgetObserver.takeRecords());
+      widgetObserver.disconnect();
+      observedWidgets.clear();
+      if (activeRoot) scan(activeRoot, WIDGETS, observeWidget);
+      schedule();
+    }
+  });
 
   const rootObserver = new MutationObserver(() => {
     if (document.getElementById('__ozon') !== routeRoot || document.getElementById('layoutPage') !== activeRoot) start();
@@ -612,6 +643,7 @@
     if (!keepRootObserver) { rootObserver.disconnect(); routeRoot = null; }
     structureObserver.disconnect();
     widgetObserver.disconnect();
+    observedWidgets.clear();
     activeRoot = null;
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -644,7 +676,7 @@
       stop(true);
       activeRoot = root;
       structureObserver.observe(root, { childList: true, subtree: true, attributeFilter: ['data-widget', 'class', 'hidden', 'aria-hidden'] });
-      observeWidgets();
+      scan(root, WIDGETS, observeWidget);
     }
     observeRoots();
     schedule(root);

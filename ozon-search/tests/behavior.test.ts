@@ -92,6 +92,53 @@ async function resources(dom: Fixture) {
 }
 
 for (const artifact of artifacts) {
+  void test(`${artifact}: reads only added grid cards and tracks their later changes`, () => withListing(artifact, async dom => {
+    await input(dom, 'Оценка от', '4.9');
+    const { document } = dom.window;
+    const root = await dom.find('#layoutPage').element();
+    const grid = document.createElement('main');
+    grid.dataset.widget = 'tileGridDesktop';
+    grid.innerHTML = product('card106', '4.1', '250') + product('card107', '5', '20');
+    const reads = new Set<string>();
+    const getStyle = dom.window.getComputedStyle.bind(dom.window);
+    dom.window.getComputedStyle = (node: Element, pseudo?: string | null) => {
+      const card = node.closest('.tile-root');
+      if (card && node.matches('button')) reads.add(card.id);
+      return getStyle(node, pseudo);
+    };
+    root.append(grid);
+    await visibleCards(dom, ['card104', 'card107']);
+    assert.deepEqual([...reads].sort(), ['card106', 'card107']);
+    const rating = await dom.find('#card106 svg + span').element();
+    rating.textContent = '5.0';
+    await visibleCards(dom, ['card104', 'card106', 'card107']);
+    reads.clear();
+    grid.remove();
+    await dom.find('#card104 svg + span').evaluate(span => { span.textContent = '4.5'; });
+    await visibleCards(dom, []);
+    assert.deepEqual([...reads], ['card104']);
+    assert.equal(dom.control('status').visible(), true);
+    root.append(grid);
+    await dom.find('[data-ozr-empty][hidden]').waitFor();
+    await visibleCards(dom, ['card106', 'card107']);
+    assert.equal(dom.control('status').visible(), false);
+  }));
+
+  void test(`${artifact}: preserves simultaneous rating changes when a grid widget is replaced`, () => withListing(artifact, async dom => {
+    await input(dom, 'Оценка от', '4.9');
+    const grid = dom.window.document.createElement('section');
+    grid.dataset.widget = 'tileGridDesktop';
+    grid.innerHTML = product('card106', '4.1', '250');
+    (await dom.find('#layoutPage').element()).append(grid);
+    await visibleCards(dom, ['card104']);
+    const rating = await dom.find('#card101 svg + span').element();
+    grid.dataset.widget = 'unrelated';
+    rating.textContent = '4.9';
+    await visibleCards(dom, ['card101', 'card104', 'card106']);
+    grid.dataset.widget = 'tileGridDesktop';
+    await visibleCards(dom, ['card101', 'card104']);
+  }));
+
   void test(`${artifact}: round-trips a small decimal rating through Enter and session storage`, () => withListing(artifact, async dom => {
     const lower = dom.control('spinbutton', 'Оценка от');
     await input(dom, 'Оценка от', '0,0000001');
