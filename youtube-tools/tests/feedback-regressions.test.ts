@@ -267,6 +267,32 @@ void test("a mobile feedback panel tap outside either button cannot activate the
     assert.equal(card.dataset["menuOpens"], undefined);
   }));
 
+void test("a finished preview only reclaims the panel on a fresh hover", () =>
+  feedback("www.youtube.com", async (fixture) => {
+    const card = fixture.element("#alpha");
+    const anchor = fixture.element("#alpha a");
+    const panel = fixture.element("#alpha .ytt-feedback");
+    const host = fixture.document.createElement("div");
+    host.id = "video-preview";
+    fixture.element("ytd-app").append(host);
+    const preview = fixture.document.createElement("ytd-video-preview");
+    const active = "ytdVideoPreviewActive";
+    fixture.signal(anchor, "pointerover");
+    preview.classList.add(active);
+    host.append(preview);
+    await fixture.until(() => panel.parentElement === preview);
+    preview.classList.remove(active);
+    await fixture.until(() => panel.parentElement === card);
+    preview.classList.add(active);
+    await fixture.settle();
+    assert.ok(panel.parentElement === card);
+    fixture.signal(card, "pointerover");
+    fixture.signal(anchor, "pointerover");
+    fixture.signal(preview, "pointerover");
+    await fixture.until(() => panel.parentElement === preview);
+    assert.equal(preview.querySelectorAll(".ytt-feedback").length, 1);
+  }));
+
 void test("desktop feedback remains visible as the pointer moves within a card", () =>
   feedback("www.youtube.com", async (fixture) => {
     const card = fixture.element("#alpha");

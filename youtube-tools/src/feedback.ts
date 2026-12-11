@@ -80,8 +80,9 @@ type Item = {
   actionCount: number;
   nativeSurface?: { container: Element; observer: MutationObserver };
 };
-type Hovered = { item: Item; href: string; gesture: symbol };
-type Preview = Hovered & { target: HTMLElement };
+type PreviewOrigin = { item: Item; href: string };
+type Hovered = PreviewOrigin & { gesture: symbol };
+type Preview = PreviewOrigin & { target: HTMLElement };
 type Ownership = Hovered & { ended: boolean };
 type HorizontalBounds = {
   left: number;
@@ -1085,7 +1086,7 @@ export function feedback(): void {
         const y = image.top + image.height / 2;
         if (x < box.left || x >= box.right || y < box.top || y >= box.bottom)
           return;
-        preview = { item, target, href, gesture };
+        preview = { item, target, href };
         item.element.setAttribute(previewOriginAttribute, "");
         previewOwners.set(target, { item, href, gesture, ended: false });
         thumbnails?.observe(target);
