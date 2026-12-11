@@ -92,6 +92,22 @@ async function resources(dom: Fixture) {
 }
 
 for (const artifact of artifacts) {
+  void test(`${artifact}: round-trips a small decimal rating through Enter and session storage`, () => withListing(artifact, async dom => {
+    const lower = dom.control('spinbutton', 'Оценка от');
+    await input(dom, 'Оценка от', '0,0000001');
+    await lower.press('Enter');
+    assert.equal(await lower.attribute('aria-invalid'), 'false');
+    assert.equal(await lower.value(), '0.0000001');
+    await visibleCards(dom, ['card101', 'card102', 'card103', 'card104']);
+    const session = dom.window.sessionStorage.getItem('ozon-rating-range');
+    assert.ok(session);
+    const stored: unknown = JSON.parse(session);
+    await withListing(artifact, async restored => {
+      assert.equal(await restored.control('spinbutton', 'Оценка от').value(), '0.0000001');
+      await visibleCards(restored, ['card101', 'card102', 'card103', 'card104']);
+    }, { session: stored });
+  }));
+
   void test(`${artifact}: stays idle without URL polling and preserves resources on repeated execution`, () => withListing(artifact, async (dom, code) => {
     const initial = await resources(dom);
     dom.run(code);
