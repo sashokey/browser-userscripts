@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      11
+// @version      12
 // @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -60,6 +60,10 @@
   style.id = ID + '-style';
   style.textContent = `
     [data-ozr-hidden]{display:none!important}
+    [data-ozr-flow="viewport"]{overflow:visible!important}
+    [data-ozr-flow="gap"]{height:0!important}
+    [data-ozr-flow="lead"],[data-ozr-flow="join"]{margin-top:var(--ozr-lift)!important}
+    [data-ozr-flow="lead"]{grid-column-end:var(--ozr-end)!important}
     [data-ozr] [data-ozr-range]{margin-bottom:0}
     [data-ozr] [data-ozr-field] p{display:block;pointer-events:none}
     [data-ozr] [data-ozr-field][data-ozr-focus]{outline:1px solid var(--bgActionPrimary,#005bff)}
@@ -497,6 +501,123 @@
     return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, quantity: hasQuantity(card), grid };
   }
 
+  interface PartialRow {
+    used: number;
+    span: number;
+    tracks: string;
+    height: number;
+  }
+  type Flow = 'viewport' | 'gap' | 'lead' | 'join' | PartialRow;
+  let flow = new Map<HTMLElement, Flow>();
+  const pageOrder = new WeakMap<HTMLElement, number>();
+  const pageObserver = new MutationObserver(() => schedule());
+
+  function setFlow(next: Map<HTMLElement, Flow>) {
+    for (const [node, role] of flow) {
+      if (next.has(node)) continue;
+      if (typeof role === 'string') node.removeAttribute('data-ozr-flow');
+      else {
+        node.style.removeProperty('--ozr-lift');
+        node.style.removeProperty('--ozr-end');
+      }
+    }
+    for (const [node, role] of next) {
+      if (typeof role === 'string') {
+        if (node.dataset.ozrFlow !== role) node.dataset.ozrFlow = role;
+      } else {
+        const lift = -role.height + 'px', end = String(role.used + role.span + 1);
+        if (node.style.getPropertyValue('--ozr-lift') !== lift) node.style.setProperty('--ozr-lift', lift);
+        if (node.style.getPropertyValue('--ozr-end') !== end) node.style.setProperty('--ozr-end', end);
+      }
+    }
+    flow = next;
+  }
+
+  function orderedPages(section: HTMLElement) {
+    const pages = [];
+    for (const page of section.children) {
+      if (!(page instanceof HTMLElement)) continue;
+      const offset = page.style.transform.match(/^translateY\((-?[\d.]+)px\)$/);
+      if (offset) pageObserver.observe(page, { attributeFilter: ['style'] });
+      const top = Number(offset?.[1] ?? 0);
+      if (top < 0) {
+        pageOrder.delete(page);
+        continue;
+      }
+      const widget = page.querySelector<HTMLElement>('[data-widget]');
+      pages.push({ page, widget, top, order: pageOrder.get(page) ?? Infinity, separator: widget?.dataset.widget === 'separator' });
+    }
+    pages.sort((a, b) => a.top - b.top || a.order - b.order || Number(b.separator) - Number(a.separator));
+    pages.forEach(({ page }, index) => pageOrder.set(page, index));
+    return pages;
+  }
+
+  function gridLayout(grid: Element, first: HTMLElement, last: HTMLElement) {
+    const css = getComputedStyle(grid);
+    if (css.display !== 'grid') return;
+    const tracks = css.gridTemplateColumns;
+    const count = tracks.split(' ').length;
+    const span = Number(getComputedStyle(first).gridColumnStart.match(/^span (\d+)$/)?.[1]);
+    const height = parseFloat(getComputedStyle(last).height);
+    if (span && count > span && count % span === 0 && height > 0) return { tracks, count, span, height };
+  }
+
+  function packRows(paginator: Element) {
+    const next = new Map<HTMLElement, Flow>();
+    let tail: PartialRow | undefined;
+    for (const section of paginator.children) {
+      if (!(section instanceof HTMLElement)) continue;
+      const pages = orderedPages(section);
+      let resume = !!pages[0]?.top;
+      const gaps: HTMLElement[] = [];
+      for (const { widget, separator } of pages) {
+        if (separator && widget) {
+          gaps.push(widget);
+          continue;
+        }
+        const gap = gaps.shift();
+        const grid = widget?.firstElementChild;
+        if (!widget?.matches(GRID) || !grid || !grid.children.length || grid.querySelector(':scope > :not(.tile-root)')) {
+          tail = undefined;
+          resume = false;
+          continue;
+        }
+        const visible = grid.querySelectorAll<HTMLElement>(':scope > .tile-root:not([data-ozr-hidden])');
+        const first = visible[0], last = visible[visible.length - 1];
+        if (!first || !last) {
+          if (gap) next.set(gap, 'gap');
+          continue;
+        }
+        if (resume) {
+          const previous = flow.get(widget);
+          tail = typeof previous === 'object' && flow.get(first) === 'lead' ? previous : undefined;
+          resume = false;
+        }
+        const layout = gridLayout(grid, first, last);
+        if (!layout) {
+          tail = undefined;
+          continue;
+        }
+        const { tracks, span, count, height } = layout;
+        let used = 0;
+        if (tail && tail.tracks === tracks && tail.span === span) {
+          used = tail.used;
+          if (gap) next.set(gap, 'gap');
+          next.set(section, 'viewport');
+          next.set(widget, tail);
+          next.set(first, 'lead');
+          for (let i = 1; i < (count - used) / span && i < visible.length; i++) {
+            const card = visible[i];
+            if (card) next.set(card, 'join');
+          }
+        }
+        used = (used + visible.length * span) % count;
+        tail = used ? { used, span, tracks, height } : undefined;
+      }
+    }
+    return next;
+  }
+
   function apply() {
     const [lo = 0, hi = 5, min = 0, max = Infinity] = values.map(parse);
     const rated = panels.size > 0 && (lo > 0 || hi < 5);
@@ -519,6 +640,10 @@
         if (!hide) shown++;
       }
     }
+    pageObserver.disconnect();
+    const paginator = shown && shown < total && activeRoot?.querySelector('#contentScrollPaginator');
+    if (paginator) setFlow(packRows(paginator));
+    else if (flow.size) setFlow(new Map());
     empty.hidden = !active || !!shown || !total;
     if (!empty.hidden && first) {
       if (empty.nextElementSibling !== first) first.before(empty);
@@ -664,6 +789,8 @@
     panels.clear();
     for (const root of deliveryPanels.keys()) root.remove();
     deliveryPanels.clear();
+    pageObserver.disconnect();
+    if (flow.size) setFlow(new Map());
     for (const card of cards.keys()) card.removeAttribute('data-ozr-hidden');
     cards.clear();
     knownDelivery.clear();
