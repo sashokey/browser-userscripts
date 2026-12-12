@@ -13,9 +13,11 @@ const nativeControl =
   "[role=menuitem],[role=menuitem] button,ytd-menu-service-item-renderer,ytd-menu-service-item-renderer>button,ytm-menu-service-item-renderer,ytm-menu-service-item-renderer>button,tp-yt-paper-item";
 const disabled = ':disabled,[disabled],[aria-disabled="true" i],[inert]';
 
-export const actions = ["interest", "channel"] as const;
+const feedbackActions = ["interest", "channel"] as const;
+export const actions = ["watchLater", ...feedbackActions] as const;
 export type Action = (typeof actions)[number];
 export const menuIcons: Record<Action, string> = {
+  watchLater: "WATCH_LATER",
   interest: "HIDE",
   channel: "REMOVE",
 };
@@ -169,8 +171,8 @@ function otherMenuCommand(command: object): boolean {
   );
 }
 
-function resourceAction(row: unknown): Action | undefined {
-  const name = read(
+function resourceName(row: unknown): unknown {
+  return read(
     row,
     "leadingImage",
     "sources",
@@ -178,19 +180,81 @@ function resourceAction(row: unknown): Action | undefined {
     "clientResource",
     "imageName",
   );
-  return actions.find((action) => name === menuIcons[action]);
+}
+
+function resourceAction(row: unknown): Action | undefined {
+  const name = resourceName(row);
+  return feedbackActions.find((action) => name === menuIcons[action]);
+}
+
+function addsToWatchLater(
+  command: unknown,
+  anchor: HTMLAnchorElement,
+): boolean {
+  const edit = read(command, "playlistEditEndpoint");
+  if (read(edit, "playlistId") !== "WL") return false;
+  if (!command || typeof command !== "object") return false;
+  try {
+    if (
+      Object.keys(command).some(
+        (key) =>
+          key !== "playlistEditEndpoint" && /(?:Endpoint|Command)$/.test(key),
+      )
+    )
+      return false;
+  } catch {
+    return false;
+  }
+  const edits = read(edit, "actions");
+  if (!Array.isArray(edits) || edits.length !== 1) return false;
+  const video = read(edits[0], "addedVideoId");
+  if (
+    read(edits[0], "action") !== "ACTION_ADD_VIDEO" ||
+    typeof video !== "string" ||
+    !video
+  )
+    return false;
+  try {
+    return new URL(anchor.href).searchParams.get("v") === video;
+  } catch {
+    return false;
+  }
+}
+
+function watchLaterTitle(
+  items: unknown[] | undefined,
+  anchor: HTMLAnchorElement,
+): string | undefined {
+  let title: string | undefined;
+  for (const item of items ?? []) {
+    const row = read(item, "listItemViewModel");
+    if (resourceName(row) !== menuIcons.watchLater) continue;
+    if (title || !addsToWatchLater(rowCommand(row), anchor)) return;
+    const text = read(row, "title", "content");
+    if (typeof text !== "string" || !text.trim()) return;
+    title = text.trim();
+  }
+  return title;
 }
 
 function labelAction(text: string): Action | undefined {
   const label = normalize(text);
-  return actions.find((action) =>
+  return feedbackActions.find((action) =>
     feedbackLabels(action).some((value) => normalize(value) === label),
   );
 }
 
-export function availableActions(element: Element): Set<Action> | undefined {
-  const trigger = element.querySelector(triggerSelector);
-  const items = inlineMenuItems(trigger);
+export function availableActions({ element, anchor }: FeedbackTarget) {
+  const items = inlineMenuItems(element.querySelector(triggerSelector));
+  return {
+    watchLater: watchLaterTitle(items, anchor),
+    feedback: availableFeedback(items),
+  };
+}
+
+function availableFeedback(
+  items: unknown[] | undefined,
+): Set<Action> | undefined {
   if (!items?.length) return;
   const available = new Set<Action>();
   for (const item of items) {
@@ -200,6 +264,11 @@ export function availableActions(element: Element): Set<Action> | undefined {
     const row = read(item, "listItemViewModel");
     const command = rowCommand(row);
     if (!command || typeof command !== "object") return;
+    if (
+      resourceName(row) === menuIcons.watchLater &&
+      read(command, "playlistEditEndpoint")
+    )
+      continue;
     const byIcon = resourceAction(row);
     if (!read(command, "feedbackEndpoint")) {
       if (!byIcon && otherMenuCommand(command)) continue;
@@ -215,15 +284,18 @@ export function availableActions(element: Element): Set<Action> | undefined {
   return available;
 }
 
-function menuIdentity(trigger: HTMLElement): MenuIdentity {
+function menuIdentity(
+  trigger: HTMLElement,
+  anchor: HTMLAnchorElement,
+): MenuIdentity {
   const tokens = new Set<string>();
   const candidates: object[] = [];
   for (const item of inlineMenuItems(trigger) ?? []) {
     const row = read(item, "listItemViewModel");
     if (!row || typeof row !== "object") continue;
     const token = feedbackToken(row);
-    if (!token) continue;
-    tokens.add(token);
+    if (token) tokens.add(token);
+    else if (!addsToWatchLater(rowCommand(row), anchor)) continue;
     if (mobile) candidates.push(row);
   }
   const marker = markFeedbackRows(candidates);
@@ -266,17 +338,21 @@ function menuOwner(
   if (present.length || (markedRow && visible(markedRow))) return "row";
 }
 
-function inlineActions(trigger: Element) {
+function inlineActions(trigger: Element, anchor: HTMLAnchorElement) {
   const titles = new Map<string, Action | undefined>();
-  for (const item of inlineMenuItems(trigger) ?? []) {
+  const items = inlineMenuItems(trigger);
+  const watchLater = watchLaterTitle(items, anchor);
+  for (const item of items ?? []) {
     const row = read(item, "listItemViewModel");
     const title = read(row, "title", "content");
     if (typeof title !== "string" || !title.trim()) continue;
     const key = normalize(title);
-    const action =
-      !titles.has(key) && feedbackToken(row)
-        ? (resourceAction(row) ?? labelAction(title))
-        : undefined;
+    let action: Action | undefined;
+    if (!titles.has(key)) {
+      if (title.trim() === watchLater) action = "watchLater";
+      else if (feedbackToken(row))
+        action = resourceAction(row) ?? labelAction(title);
+    }
     titles.set(key, action);
   }
   return titles;
@@ -285,6 +361,7 @@ function inlineActions(trigger: Element) {
 function feedbackRows(
   menu: Element,
   titles: ReadonlyMap<string, Action | undefined>,
+  anchor: HTMLAnchorElement,
 ) {
   const rows = new Map<Element, HTMLElement>();
   for (const node of menu.querySelectorAll(nativeControl)) {
@@ -302,8 +379,15 @@ function feedbackRows(
     if (control.closest(disabled)) continue;
     const data = read(row, "data");
     const token = feedbackToken(data);
-    if (rowCommand(data) && !token) continue;
     const title = normalize(control.innerText || row.textContent || "");
+    const command = rowCommand(data);
+    if (
+      command &&
+      !token &&
+      !(titles.get(title) === "watchLater" && addsToWatchLater(command, anchor))
+    )
+      continue;
+    if (token && titles.get(title) === "watchLater") continue;
     const label = labelAction(title);
     const action =
       (token && resourceAction(data)) ?? label ?? titles.get(title);
@@ -340,7 +424,7 @@ export function watchMenuIcons(
     cancel?.();
     const href = anchor.href;
     const route = location.href;
-    const titles = inlineActions(trigger);
+    const titles = inlineActions(trigger, anchor);
     const changes = new MutationObserver(() => {
       if (
         !anchor.isConnected ||
@@ -357,7 +441,7 @@ export function watchMenuIcons(
         return stop();
       changes.disconnect();
       changes.observe(menu, options);
-      for (const [action, match] of feedbackRows(menu, titles)) {
+      for (const [action, match] of feedbackRows(menu, titles, anchor)) {
         if (match) collect(action, match.row);
       }
     });
@@ -534,7 +618,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
 }: {
   isCurrent: (item: Card) => boolean;
   refreshActions: (item: Card) => void;
-  unavailable: (button: HTMLButtonElement, action: Action) => void;
+  unavailable: (button: HTMLButtonElement) => void;
 }) {
   let operation: Operation<Card> | undefined;
 
@@ -566,7 +650,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       trigger.closest(disabled) ||
       openMenus().length
     ) {
-      unavailable(button, action);
+      unavailable(button);
       return;
     }
     const controller = new AbortController();
@@ -611,8 +695,8 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       close(menu);
     }
     try {
-      const identity = menuIdentity(trigger);
-      const titles = inlineActions(trigger);
+      const identity = menuIdentity(trigger, item.anchor);
+      const titles = inlineActions(trigger, item.anchor);
       marker = identity.marker;
       trigger.click();
       const legacy = openedLegacyMenu(trigger, current.route);
@@ -627,7 +711,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         });
       function selectedEntry(menu: Element): HTMLElement | undefined {
         const owner = ownership(menu);
-        const entry = feedbackRows(menu, titles).get(action)?.control;
+        const entry = feedbackRows(menu, titles, item.anchor).get(action)?.control;
         if (!entry || owner === "conflict" || !owner) return;
         if (owner === "anchor") return entry;
         const row = entry.closest(nativeRow) ?? entry;
@@ -662,12 +746,13 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         selectedEntry(popup) !== entry
       ) {
         if (popup) closeOwned(popup);
-        if (!button.hidden) unavailable(button, action);
+        if (!button.hidden) unavailable(button);
         return;
       }
       closing = true;
       entry.click();
       await releaseMenu();
+      if (action === "watchLater") return;
       if (signal.aborted || !validTarget(current)) return;
       await waitForFeedbackResult(signal);
       if (
@@ -675,7 +760,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         sameRoute(current.route, popup) &&
         validTarget(current)
       )
-        unavailable(button, action);
+        unavailable(button);
     } finally {
       cancelOperation();
       await releaseMenu();

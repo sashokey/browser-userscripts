@@ -15,7 +15,6 @@ import {
   availableActions,
   createFeedbackMenu,
   menuMask,
-  type Action,
 } from "./feedback-menu.ts";
 
 const cardSelector = mobile
@@ -86,6 +85,7 @@ const styles = `
   .ytt-feedback{position:absolute;z-index:8;display:flex;flex-direction:column;gap:${actionGap}px;opacity:0;visibility:hidden;pointer-events:none}
   .ytt-feedback[hidden]{display:none!important}
   .ytt-feedback-row{flex-direction:row}
+  .ytt-feedback-compact>.ytt-action:first-child{display:none!important}
   .ytt-feedback:not(.ytt-feedback-row){align-items:flex-end}
   [${keyboardAttribute}] .ytt-feedback{visibility:visible}
   .ytt-feedback-card:hover:not(:has(.ytt-feedback-thumbnail:hover))>.ytt-feedback,
@@ -152,15 +152,24 @@ function measure(
   if (!item.actionCount || item.anchor.closest("[hidden]")) return;
   if (getComputedStyle(surface).visibility === "hidden") return;
   const image = surface.getBoundingClientRect();
-  const shortSide = actionSize + 2 * panelPadding;
-  const stack = shortSide + (actionSize + actionGap) * (item.actionCount - 1);
-  const horizontal = image.height < stack;
-  const height = horizontal ? shortSide : stack;
   const visibleLeft = Math.max(image.left, imageClip.left, panelClip.left);
   const visibleRight = Math.min(image.right, imageClip.right, panelClip.right);
   const visibleWidth = visibleRight - visibleLeft;
+  const shortSide = actionSize + 2 * panelPadding;
+  const step = actionSize + actionGap;
+  const fullStack = shortSide + step * (item.actionCount - 1);
+  const compact =
+    item.actionCount > 1 &&
+    !item.panel.firstElementChild?.hasAttribute("hidden") &&
+    Math.max(visibleWidth, image.height) < fullStack;
+  const stack = compact ? fullStack - step : fullStack;
+  const horizontal = image.height < stack;
+  const height = horizontal ? shortSide : stack;
   const labels = [...item.panel.children].filter(
-    (button) => !button.hasAttribute("hidden") && !button.firstElementChild,
+    (button, index) =>
+      (!compact || index !== 0) &&
+      !button.hasAttribute("hidden") &&
+      !button.firstElementChild,
   ).length;
   const columns = horizontal ? labels : Math.min(1, labels);
   const minimum = horizontal ? stack : shortSide;
@@ -221,6 +230,7 @@ function measure(
         left: `${x - originBox.left - origin.clientLeft}px`,
         top: `${y - originBox.top - origin.clientTop}px`,
         horizontal,
+        compact,
         labelWidth: extra ? `${actionSize + extra}px` : "",
         classes,
         surfaceContainer,
@@ -241,6 +251,9 @@ function positionPanel(
     anchor.focus({ preventScroll: true });
   if (panel.hidden !== hidden) panel.hidden = hidden;
   if (!position) return;
+  if (position.compact && panel.firstElementChild === document.activeElement)
+    anchor.focus({ preventScroll: true });
+  panel.classList.toggle("ytt-feedback-compact", position.compact);
   panel.classList.toggle("ytt-feedback-row", position.horizontal);
   if (panel.style.getPropertyValue("--ytt-label-width") !== position.labelWidth)
     panel.style.setProperty("--ytt-label-width", position.labelWidth);
@@ -712,21 +725,22 @@ export function feedback(): void {
       if (button.firstChild instanceof Text) button.firstChild.data = text;
     }
 
-    function clearNotice(button: HTMLButtonElement, action: Action): void {
+    function clearNotice(button: HTMLButtonElement): void {
       window.clearTimeout(notices.get(button));
       notices.delete(button);
+      const title = button.dataset.unavailable;
       delete button.dataset.unavailable;
-      rename(button, message(action));
+      if (title !== undefined) rename(button, title);
     }
 
-    function unavailable(button: HTMLButtonElement, action: Action): void {
+    function unavailable(button: HTMLButtonElement): void {
       if (!button.isConnected) return;
       window.clearTimeout(notices.get(button));
+      button.dataset.unavailable ??= button.title;
       rename(button, message("unavailable"));
-      button.dataset.unavailable = "";
       notices.set(
         button,
-        window.setTimeout(() => clearNotice(button, action), 1550),
+        window.setTimeout(() => clearNotice(button), 1550),
       );
     }
 
@@ -769,16 +783,39 @@ export function feedback(): void {
       items.delete(item.element);
     }
 
+    function hasWatchLaterButton(item: Item, title: string): boolean {
+      const source = preview?.item === item ? preview.target : item.anchor;
+      return [
+        ...source.querySelectorAll(`${nativeActions} button,${legacyActions}`),
+      ].some(
+        (control) =>
+          (control.getAttribute("aria-label") === title ||
+            control.getAttribute("title") === title) &&
+          visible(control),
+      );
+    }
+
     function syncActions(item: Item): void {
-      const available = availableActions(item.element);
-      item.actionCount = available?.size ?? actions.length;
+      const { feedback, watchLater } = availableActions(item);
+      item.actionCount = 0;
       const focused = document.activeElement;
       let departing: HTMLButtonElement | undefined;
       for (const [index, action] of actions.entries()) {
         const button = item.panel.children.item(index);
-        const hidden = available !== undefined && !available.has(action);
-        if (!(button instanceof HTMLButtonElement) || button.hidden === hidden)
-          continue;
+        if (!(button instanceof HTMLButtonElement)) continue;
+        const hidden =
+          action === "watchLater"
+            ? !watchLater || hasWatchLaterButton(item, watchLater)
+            : feedback !== undefined && !feedback.has(action);
+        if (!hidden) item.actionCount++;
+        if (
+          action === "watchLater" &&
+          watchLater &&
+          button.title !== watchLater &&
+          !notices.has(button)
+        )
+          rename(button, watchLater);
+        if (button.hidden === hidden) continue;
         if (hidden && button === focused) departing = button;
         else button.hidden = hidden;
       }
@@ -826,10 +863,9 @@ export function feedback(): void {
         ) {
           if (old.href !== anchor.href) {
             old.href = anchor.href;
-            for (const [index, action] of actions.entries()) {
-              const button = old.panel.children.item(index);
+            for (const button of old.panel.children) {
               if (button instanceof HTMLButtonElement && notices.has(button))
-                clearNotice(button, action);
+                clearNotice(button);
             }
           }
           refreshActions(old);
@@ -860,13 +896,14 @@ export function feedback(): void {
         const button = document.createElement("button");
         button.type = "button";
         button.className = `ytt-action ytSpecButtonShapeNextHost ytSpecButtonShapeNextIconButton ytSpecButtonShapeNextOverlayDark ${tonalBackground}`;
-        rename(button, message(action));
-        button.append(renderIcon(action));
+        const label = action === "watchLater" ? "" : message(action);
+        rename(button, label);
+        button.append(renderIcon(action) ?? label);
         activation(
           button,
           () =>
             void menu.run(item, button, action).catch(() =>
-              unavailable(button, action),
+              unavailable(button),
             ),
         );
         panel.append(button);

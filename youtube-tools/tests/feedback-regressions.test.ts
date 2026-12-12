@@ -34,7 +34,7 @@ type Options = {
 
 async function feedback(
   host: Host,
-  run: (fixture: Fixture) => Promise<void>,
+  run: (fixture: Fixture) => Promise<void> | void,
   options: Options = {},
 ): Promise<void> {
   const app = appTag(host);
@@ -81,11 +81,13 @@ function registerIcons(fixture: Fixture): void {
       connectedCallback(): void {
         const icon = this.getAttribute("icon");
         const path =
-          icon === "yt-icons:hide"
-            ? "M1 3L6 8"
-            : icon === "yt-icons:remove"
-              ? "M6 3L1 8"
-              : undefined;
+          icon === "yt-icons:watch_later"
+            ? "M12 5V12L17 15"
+            : icon === "yt-icons:hide"
+              ? "M1 3L6 8"
+              : icon === "yt-icons:remove"
+                ? "M6 3L1 8"
+                : undefined;
         if (path)
           this.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
       }
@@ -94,9 +96,300 @@ function registerIcons(fixture: Fixture): void {
 }
 
 function buttonPaths(fixture: Fixture, id = "alpha"): (string | null)[] {
-  return [...fixture.document.querySelectorAll(`#${id} .ytt-action`)].map(
+  return [
+    ...fixture.document.querySelectorAll(`#${id} .ytt-action:not([hidden])`),
+  ].map(
     (button) => button.querySelector("svg path")?.getAttribute("d") ?? null,
   );
+}
+
+const watchLater = "Смотреть позже";
+const addVideo = { action: "ACTION_ADD_VIDEO", addedVideoId: "fixture0001" };
+function saveRow(
+  label = watchLater,
+  playlistId = "WL",
+  actions: object[] = [addVideo],
+) {
+  return {
+    key: "save",
+    label,
+    icon: "M12 7V12L16 14",
+    modelIcon: "WATCH_LATER",
+    modelCommand: { playlistEditEndpoint: { playlistId, actions } },
+  };
+}
+
+const watchRows = [
+  {
+    key: "queue",
+    label: "Добавить в очередь",
+    modelIcon: "ADD_TO_QUEUE",
+    modelCommand: {
+      signalServiceEndpoint: { signal: "CLIENT_SIGNAL", actions: [{}] },
+    },
+  },
+  saveRow(),
+  {
+    key: "playlist",
+    label: "Добавить в плейлист",
+    modelIcon: "PLAYLIST_ADD",
+    modelCommand: { showSheetCommand: { panelLoadingStrategy: {} } },
+  },
+  { key: "interest", label: interest, icon: interestIcon, modelIcon: "HIDE" },
+  { key: "channel", label: channel, icon: channelIcon, modelIcon: "REMOVE" },
+];
+
+void test("the watch sidebar puts the YouTube clock first in the original vertical stack", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      fixture.navigate("/watch?v=fixture0009");
+      await fixture.settle();
+      const buttons = [
+        ...fixture.document.querySelectorAll(
+          "#alpha .ytt-action:not([hidden])",
+        ),
+      ];
+      assert.deepEqual(
+        buttons.map((b) => b.getAttribute("aria-label")),
+        [watchLater, "Не интересует", "Не рекомендовать канал"],
+      );
+      assert.deepEqual(buttonPaths(fixture), [
+        "M12 5V12L17 15",
+        "M1 3L6 8",
+        "M6 3L1 8",
+      ]);
+      const panel = fixture.element("#alpha .ytt-feedback");
+      assert.equal(panel.classList.contains("ytt-feedback-row"), false);
+      const button = fixture.element(actionSelector("alpha", watchLater));
+      assert.equal(button.title, watchLater);
+      assert.equal(fixture.window.getComputedStyle(button).width, "32px");
+      assert.equal(fixture.element("#alpha").dataset["menuOpens"], undefined);
+    },
+    {
+      language: "ru-RU",
+      menu: { rows: watchRows },
+      prepare: (fixture) => {
+        registerIcons(fixture);
+        fixture.geometry.set(
+          fixture.element("#alpha a"),
+          rectangle(0, 0, 221, 118),
+        );
+      },
+    },
+  ));
+
+for (const host of hosts) {
+  void test(`${host} saves the selected video through its own Watch Later command and leaves the card usable`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        const target = fixture.element("#alpha");
+        const button = target.querySelector("button.ytt-action:not([hidden])");
+        assert.equal(button?.getAttribute("aria-label"), watchLater);
+        assert.ok(button instanceof fixture.window.HTMLButtonElement);
+        button.dispatchEvent(
+          new fixture.window.KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await fixture.until(() => target.dataset["nativeClicks"] === "1");
+        assert.equal(target.dataset["selection"], "save:/watch?v=fixture0001");
+        assert.equal(
+          fixture.element("#beta").dataset["nativeClicks"],
+          undefined,
+        );
+        assert.ok(target.contains(button));
+        await fixture.settle();
+        assert.ok(!button.hasAttribute("data-unavailable"));
+        (await action(fixture, "alpha", interest)).click();
+        await fixture.until(
+          () => target.dataset["selection"] === "interest:/watch?v=fixture0001",
+        );
+      },
+      { cards: alpha + beta, menu: { rows: watchRows } },
+    ));
+}
+
+void test("a recycled card loses Watch Later when the menu still targets the old video", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const selector = actionSelector("alpha", "Save to Watch later");
+      assert.ok(fixture.document.querySelector(selector + ":not([hidden])"));
+      fixture.element("#alpha a").setAttribute("href", "/watch?v=fixture0002");
+      await fixture.settle();
+      assert.equal(
+        fixture.document.querySelector(selector + ":not([hidden])"),
+        null,
+      );
+    },
+    { menu: { rows: [saveRow("Save to Watch later")] } },
+  ));
+
+void test("the YouTube Watch Later overlay takes precedence over a duplicate clock", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const image = fixture.element("#alpha a");
+      const original = fixture.document.createElement(
+        "yt-thumbnail-hover-overlay-toggle-actions-view-model",
+      );
+      const watch = fixture.document.createElement("button");
+      watch.setAttribute("aria-label", watchLater);
+      original.append(watch);
+      image.append(original);
+      await fixture.settle();
+      const selector = actionSelector("alpha", watchLater) + ":not([hidden])";
+      assert.equal(fixture.document.querySelectorAll(selector).length, 0);
+      assert.equal(
+        fixture.document.querySelectorAll("#alpha .ytt-action:not([hidden])")
+          .length,
+        2,
+      );
+      original.remove();
+      await fixture.settle();
+      assert.equal(fixture.document.querySelectorAll(selector).length, 1);
+    },
+    { menu: { rows: watchRows } },
+  ));
+
+void test("Watch Later uses the verified card title when the rendered menu has no row model", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const target = fixture.element("#alpha");
+      setInlineMenu(target, {
+        actions: [
+          {
+            label: watchLater,
+            icon: "WATCH_LATER",
+            command: saveRow().modelCommand,
+          },
+          inlineInterest,
+          inlineChannel,
+        ],
+      });
+      const button = await action(fixture, "alpha", watchLater);
+      assert.equal(button.textContent, watchLater);
+      button.click();
+      await fixture.until(
+        () => target.dataset["selection"] === "save:/watch?v=fixture0001",
+      );
+      assert.equal(target.dataset["nativeClicks"], "1");
+      assert.ok(target.contains(button));
+    },
+    {
+      menu: {
+        rows: [
+          { key: "queue", label: "Добавить в очередь" },
+          { key: "save", label: watchLater, icon: "M3 4L6 7" },
+          { key: "playlist", label: "Добавить в плейлист" },
+        ],
+      },
+    },
+  ));
+
+void test("Watch Later cannot act on a delayed menu after the thumbnail has been reused", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const target = fixture.element("#alpha");
+      (await action(fixture, "alpha", watchLater)).click();
+      fixture.element("#alpha a").setAttribute("href", "/watch?v=fixture0002");
+      await fixture.settle();
+      fixture.signal(target, "fixture-open-native-menu");
+      await fixture.settle();
+      assert.equal(target.dataset["nativeClicks"], undefined);
+      assert.equal(target.dataset["menuOpens"], "1");
+    },
+    { menu: { delayed: true, rows: watchRows } },
+  ));
+
+void test("a narrow card keeps both feedback actions and restores the clock when it fits", () =>
+  feedback(
+    "m.youtube.com",
+    async (fixture) => {
+      const image = fixture.element("#alpha a");
+      const shown = () =>
+        [...fixture.document.querySelectorAll("#alpha .ytt-action")]
+          .filter((b) => b.getClientRects().length)
+          .map((b) => b.getAttribute("aria-label"));
+      await fixture.settle();
+      assert.deepEqual(shown(), [interest, channel]);
+      fixture.geometry.set(image, rectangle(0, 0, 320, 180));
+      fixture.signal(fixture.window, "resize");
+      await fixture.settle();
+      assert.deepEqual(shown(), [watchLater, interest, channel]);
+    },
+    {
+      menu: { rows: watchRows },
+      prepare: (fixture) => {
+        fixture.geometry.set(
+          fixture.element("#alpha a"),
+          rectangle(0, 0, 150, 90),
+        );
+      },
+    },
+  ));
+
+void test("Watch Later rejects a mixed command containing a second endpoint", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const command = {
+        ...saveRow().modelCommand,
+        signalServiceEndpoint: { signal: "CLIENT_SIGNAL", actions: [{}] },
+      };
+      const target = fixture.element("#alpha");
+      setInlineMenu(target, {
+        actions: [
+          { icon: "WATCH_LATER", label: watchLater, command },
+          inlineInterest,
+          inlineChannel,
+        ],
+      });
+      await fixture.settle();
+      const selector = actionSelector("alpha", watchLater) + ":not([hidden])";
+      assert.equal(fixture.document.querySelector(selector), null);
+    },
+    { menu: { rows: [{ label: watchLater, key: "save" }] } },
+  ));
+
+for (const [reason, rows] of [
+  ["wrong playlist", [saveRow(watchLater, "PLother")]],
+  [
+    "wrong video",
+    [saveRow(watchLater, "WL", [{ ...addVideo, addedVideoId: "fixture0002" }])],
+  ],
+  [
+    "remove action",
+    [
+      saveRow(watchLater, "WL", [
+        { action: "ACTION_REMOVE_VIDEO", removedVideoId: "fixture0001" },
+      ]),
+    ],
+  ],
+  ["batch action", [saveRow(watchLater, "WL", [addVideo, addVideo])]],
+  ["ambiguous entry", [saveRow(), saveRow()]],
+] as const) {
+  void test(`Watch Later rejects ${reason}`, () =>
+    feedback(
+      "www.youtube.com",
+      (fixture) => {
+        const button = fixture.document.querySelector(
+          actionSelector("alpha", watchLater) + ":not([hidden])",
+        );
+        assert.equal(button, null);
+        assert.equal(
+          fixture.element("#alpha").dataset["nativeClicks"],
+          undefined,
+        );
+      },
+      { menu: { rows: [...rows] } },
+    ));
 }
 
 void test("desktop uses current YouTube icons before any menu opens and leaves them unoutlined", () =>

@@ -5,7 +5,6 @@ import {
   watchMenuIcons,
   type Action,
 } from "./feedback-menu.ts";
-import { message } from "./language.ts";
 
 export function feedbackIcons(
   signal: AbortSignal,
@@ -70,7 +69,7 @@ export function feedbackIcons(
   }
 
   let started = false;
-  function render(action: Action): SVGSVGElement | string {
+  function render(action: Action): SVGSVGElement | undefined {
     if (!started) {
       started = true;
       signal.addEventListener("abort", () => lifetime.abort(), {
@@ -81,7 +80,7 @@ export function feedbackIcons(
       if (!pending.aborted) watchMenuIcons(pending, collect);
     }
     const path = paths.get(action);
-    return path ? svg(path) : message(action);
+    return path ? svg(path) : undefined;
   }
 
   return render;

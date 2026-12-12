@@ -158,6 +158,10 @@ export function installNativeMenu({
               return;
             }
             card.dataset["selection"] = `${key}:${originalVideo}`;
+            if (key === "save") {
+              close();
+              return;
+            }
             const undo = document.createElement("button");
             undo.type = "button";
             undo.textContent = "Undo";
