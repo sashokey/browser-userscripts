@@ -236,6 +236,7 @@ async function fixture(context: TestContext, abortFetch = false) {
     getComputedStyle: () => ({ visibility: "visible" }),
     HTMLButtonElement: Element,
     GM_addStyle: () => undefined,
+    GM_setValue: () => undefined,
     MutationObserver: class {
       constructor(privateCallback: () => void) {
         this.callback = () => {
@@ -417,18 +418,20 @@ void test("places one lyric word fill toggle after volume and keeps its setting 
   const [volume, toggle] = scene.controls.children;
   assert.equal(volume, scene.volume);
   assert.ok(toggle && toggle !== scene.volume);
-  assert.equal(toggle.getAttribute("aria-pressed"), "true");
-  toggle.dispatchEvent(new Event("click"));
   const disabled = "data-youtube-tools-lyrics-fill-off";
   assert.equal(toggle.getAttribute("aria-pressed"), "false");
   assert.equal(scene.view()?.hasAttribute(disabled), true);
+  toggle.dispatchEvent(new Event("click"));
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(scene.view()?.hasAttribute(disabled), false);
   scene.changeTrack();
   scene.start();
   await nextTurn();
-  assert.equal(scene.view()?.hasAttribute(disabled), true);
+  assert.equal(scene.view()?.hasAttribute(disabled), false);
   assert.deepEqual(scene.controls.children, [volume, toggle]);
   toggle.dispatchEvent(new Event("click"));
-  assert.equal(scene.view()?.hasAttribute(disabled), false);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(scene.view()?.hasAttribute(disabled), true);
   scene.close();
   assert.deepEqual(scene.controls.children, [volume]);
 });

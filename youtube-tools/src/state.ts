@@ -1,12 +1,14 @@
-export type Setting = "showWatched" | "audioOnly";
+export type Setting = "showWatched" | "audioOnly" | "lyricsWordFill";
 
 const settings: Record<Setting, boolean> = {
   showWatched: false,
   audioOnly: false,
+  lyricsWordFill: false,
 };
 const subscribers: Record<Setting, Set<() => void>> = {
   showWatched: new Set(),
   audioOnly: new Set(),
+  lyricsWordFill: new Set(),
 };
 
 function update(key: Setting, value: unknown): void {
@@ -15,8 +17,8 @@ function update(key: Setting, value: unknown): void {
   subscribers[key].forEach((listener) => listener());
 }
 
-export function initializePreferences(): void {
-  for (const key of ["showWatched", "audioOnly"] as const) {
+export function initializePreferences(...keys: Setting[]): void {
+  for (const key of keys) {
     try {
       update(key, GM_getValue<unknown>(key, false));
       GM_addValueChangeListener<unknown>(key, (_key, _before, value) =>

@@ -10,6 +10,7 @@ import {
   renderLyrics,
   styleLyrics,
 } from "./music-lyrics-view.ts";
+import { enabled, flip, listen } from "./state.ts";
 
 const pageSelector = "ytmusic-player-page";
 const panelSelector = "ytmusic-tab-renderer#tab-renderer";
@@ -97,11 +98,16 @@ export function musicLyrics(
   let presentation: Presentation | undefined;
   let cached: { id: string; lyrics: readonly TimedLyric[] } | undefined;
   let prefersLyrics: boolean | undefined;
-  let fillEnabled = true;
   let fillToggle: HTMLButtonElement | undefined;
   let transition:
     { panel: HTMLElement; until: number; timer: number } | undefined;
   const observer = new MutationObserver(refresh);
+
+  listen("lyricsWordFill", () => {
+    const fill = enabled("lyricsWordFill");
+    fillToggle?.setAttribute("aria-pressed", String(fill));
+    presentation?.synced?.setWordFill(fill);
+  });
 
   function syncFillToggle(app: Element | null): void {
     const volume = app?.querySelector(volumeSelector);
@@ -119,12 +125,8 @@ export function musicLyrics(
       button.title = label;
       button.setAttribute(lyricsFillToggle, "");
       button.setAttribute("aria-label", label);
-      button.setAttribute("aria-pressed", String(fillEnabled));
-      button.addEventListener("click", () => {
-        fillEnabled = !fillEnabled;
-        button.setAttribute("aria-pressed", String(fillEnabled));
-        presentation?.synced?.setWordFill(fillEnabled);
-      });
+      button.setAttribute("aria-pressed", String(enabled("lyricsWordFill")));
+      button.addEventListener("click", () => flip("lyricsWordFill"));
       fillToggle = button;
     }
     if (volume.nextElementSibling !== fillToggle) volume.after(fillToggle);
@@ -240,7 +242,7 @@ export function musicLyrics(
         video,
         lyrics,
         presentation.controller.signal,
-        fillEnabled,
+        enabled("lyricsWordFill"),
       );
     }
     const viewport = presentation.synced?.viewport;

@@ -185,9 +185,20 @@ void test("preserves fractional plain lyrics movement even when the scroller rou
   assert.equal(panel.style.getPropertyValue(remainder), "");
 });
 
-void test("clears progress from an outgoing cue while keeping the new cue active", (context) => {
+void test("keeps the active lyric without filling words by default", (context) => {
   const { panel, video, signal } = fixture(context, false);
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
+  const first = panel.children[0]?.children[0]?.children[0];
+  assert.ok(first);
+  video.currentTime = 0.6;
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.equal(first.attributes.get("aria-current"), "true");
+  assert.equal(first.style.getPropertyValue("--youtube-tools-lyrics-progress"), "");
+});
+
+void test("clears progress from an outgoing cue while keeping the new cue active", (context) => {
+  const { panel, video, signal } = fixture(context, false);
+  Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal, true]);
   const first = panel.children[0]?.children[0]?.children[0];
   const second = panel.children[0]?.children[0]?.children[1];
   assert.ok(first && second);
@@ -271,7 +282,7 @@ void test("keeps the stagger out of seeks and cancels it when Reduce Motion beco
 
 void test("fills the current line continuously within its cue and recomputes on seek", (context) => {
   const { panel, video, signal, tickFrame } = fixture(context, false);
-  Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
+  Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal, true]);
   const row = panel.children[0]?.children[0]?.children[0];
   assert.ok(row);
   assert.equal(row.style.getPropertyValue("--youtube-tools-lyrics-progress"), "0%");

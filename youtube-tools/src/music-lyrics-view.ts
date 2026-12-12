@@ -341,7 +341,7 @@ export function renderLyrics(
   video: HTMLVideoElement,
   lyrics: readonly TimedLyric[],
   signal: AbortSignal,
-  fillEnabled = true,
+  fillEnabled = false,
 ) {
   const viewport = document.createElement("div");
   if (!fillEnabled) viewport.setAttribute(lyricsFillOff, "");

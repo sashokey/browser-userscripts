@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withFixture, type Fixture } from "./fixture-dom.ts";
+import { preferences, withFixture, type Fixture } from "./fixture-dom.ts";
 
 const panel = "ytmusic-tab-renderer";
 const lines = ".youtube-tools-lyrics-viewport button";
+const fillButton = '[aria-label="Lyric word fill"]';
 const html = `<ytmusic-app>
   <ytmusic-player-bar><div class="right-controls">
     <tp-yt-paper-slider id="volume-slider"></tp-yt-paper-slider>
@@ -68,6 +69,49 @@ function prepare(fixture: Fixture): void {
   Object.defineProperty(fixture.element("video"), "duration", { value: 20 });
 }
 
+void test("Music remembers lyric word fill after reload and shares it between tabs", async () => {
+  const storage = preferences({ audioOnly: true });
+  const options = { host: "music.youtube.com", html, storage } as const;
+  await withFixture(options, (fixture) => {
+    const toggle = fixture.element(fillButton);
+    assert.equal(toggle.getAttribute("aria-pressed"), "false");
+    assert.equal(storage.values.has("lyricsWordFill"), false);
+    toggle.click();
+    assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  });
+  await withFixture(options, async (reloaded) => {
+    const toggle = reloaded.element(fillButton);
+    assert.equal(toggle.getAttribute("aria-pressed"), "true");
+    await withFixture(options, (other) => {
+      const second = other.element(fillButton);
+      assert.equal(second.getAttribute("aria-pressed"), "true");
+      second.click();
+      assert.equal(toggle.getAttribute("aria-pressed"), "false");
+      toggle.click();
+      assert.equal(second.getAttribute("aria-pressed"), "true");
+      second.click();
+    });
+  });
+  await withFixture(options, (fixture) => {
+    assert.equal(fixture.element(fillButton).getAttribute("aria-pressed"), "false");
+    assert.equal(storage.values.get("lyricsWordFill"), false);
+    assert.equal(storage.values.get("audioOnly"), true);
+  });
+});
+
+void test("Music ignores malformed lyric word fill and restores the default on removal", () => {
+  const storage = preferences({ lyricsWordFill: "true" });
+  return withFixture({ host: "music.youtube.com", html, storage }, (fixture) => {
+    const toggle = fixture.element(fillButton);
+    assert.equal(toggle.getAttribute("aria-pressed"), "false");
+    assert.equal(storage.values.get("lyricsWordFill"), "true");
+    fixture.change("lyricsWordFill", true, true);
+    assert.equal(toggle.getAttribute("aria-pressed"), "true");
+    fixture.change("lyricsWordFill", undefined, true);
+    assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  });
+});
+
 for (const synced of [false, true]) {
   void test(`Music renders ${synced ? "synced" : "plain"} lyrics through its actual userscript`, async () => {
     const calls: string[] = [];
@@ -99,7 +143,7 @@ for (const synced of [false, true]) {
           const [first, second] = fixture.document.querySelectorAll<HTMLButtonElement>(lines);
           assert.ok(first && second);
           assert.equal(first?.getAttribute("aria-current"), "true");
-          const toggle = fixture.element('[aria-label="Lyric word fill"]');
+          const toggle = fixture.element(fillButton);
           const volume = fixture.element(".volume");
           assert.equal(
             volume.parentElement?.previousElementSibling,
@@ -107,7 +151,6 @@ for (const synced of [false, true]) {
           );
           assert.equal(volume.previousElementSibling, null);
           assert.equal(volume.nextElementSibling, toggle);
-          toggle.click();
           assert.equal(toggle.getAttribute("aria-pressed"), "false");
           const video = fixture.document.querySelector("video");
           assert.ok(video);
@@ -121,8 +164,14 @@ for (const synced of [false, true]) {
           assert.equal(second.getAttribute("aria-current"), "true");
           assert.equal(second.style.getPropertyValue(progress), "");
           toggle.click();
+          assert.equal(toggle.getAttribute("aria-pressed"), "true");
           assert.equal(second.style.getPropertyValue(progress), "25%");
           toggle.click();
+          assert.equal(toggle.getAttribute("aria-pressed"), "false");
+          assert.equal(second.style.getPropertyValue(progress), "");
+          fixture.change("lyricsWordFill", true, true);
+          assert.equal(second.style.getPropertyValue(progress), "25%");
+          fixture.change("lyricsWordFill", false, true);
           assert.equal(second.style.getPropertyValue(progress), "");
         } else {
           await fixture.until(() =>
