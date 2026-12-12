@@ -8,12 +8,12 @@ import {
   visible,
 } from "./dom.ts";
 import { message } from "./language.ts";
+import { feedbackIcons } from "./feedback-icons.ts";
 import {
   actions,
   activeRoute,
   availableActions,
   createFeedbackMenu,
-  icons,
   menuMask,
   type Action,
 } from "./feedback-menu.ts";
@@ -79,12 +79,14 @@ const actionGap = mobile ? 8 : 4;
 const iconSize = mobile ? 28 : 24;
 const panelPadding = mobile ? 3 : 0;
 const panelInset = 4;
+const maxLabelWidth = 116;
 
 const styles = `
   .ytt-feedback-card{position:relative!important${mobile ? ";isolation:isolate" : ""}}
   .ytt-feedback{position:absolute;z-index:8;display:flex;flex-direction:column;gap:${actionGap}px;opacity:0;visibility:hidden;pointer-events:none}
   .ytt-feedback[hidden]{display:none!important}
   .ytt-feedback-row{flex-direction:row}
+  .ytt-feedback:not(.ytt-feedback-row){align-items:flex-end}
   [${keyboardAttribute}] .ytt-feedback{visibility:visible}
   .ytt-feedback-card:hover:not(:has(.ytt-feedback-thumbnail:hover))>.ytt-feedback,
   .ytt-feedback-card:has(.ytt-feedback-thumbnail:hover):not(:has(${nativeActions}${hiddenActions}))>.ytt-feedback,
@@ -98,8 +100,9 @@ const styles = `
   :where(button.ytt-action){background-color:rgba(0,0,0,.3)}
   :where(button.ytt-action:hover,button.ytt-action:active){background-color:rgba(40,40,40,.4)}
   button.ytt-action:focus-visible{outline:2px solid var(--yt-spec-static-white,#fff);outline-offset:2px;box-shadow:0 0 0 2px #171717}
-  .ytt-action svg{width:${iconSize}px;height:${iconSize}px;fill:currentColor;stroke:#171717;stroke-width:1.5px;stroke-linejoin:round;paint-order:stroke fill;pointer-events:none}
-  .ytt-action[data-unavailable]::after{content:attr(title);position:absolute;inset-inline-end:calc(100% + 6px);padding:4px 8px;border-radius:4px;background:var(--yt-spec-tooltip-background,#212121);color:#fff;font:400 12px Roboto,Arial,sans-serif;white-space:nowrap}
+  .ytt-action svg{width:${iconSize}px;height:${iconSize}px;fill:currentColor;pointer-events:none}
+  button.ytt-action:not(:has(svg)){min-width:var(--ytt-label-width);border-radius:12px;padding:2px 6px;font:500 11px/1.1 Roboto,Arial,sans-serif;white-space:normal;overflow-wrap:anywhere;overflow:hidden;background-color:rgba(0,0,0,.68)}
+  .ytt-action[data-unavailable]:has(svg)::after{content:attr(title);position:absolute;inset-inline-end:calc(100% + 6px);padding:4px 8px;border-radius:4px;background:var(--yt-spec-tooltip-background,#212121);color:#fff;font:400 12px Roboto,Arial,sans-serif;white-space:nowrap}
   [${menuMask}]{opacity:0!important;pointer-events:none!important}
 `;
 
@@ -152,11 +155,25 @@ function measure(
   const shortSide = actionSize + 2 * panelPadding;
   const stack = shortSide + (actionSize + actionGap) * (item.actionCount - 1);
   const horizontal = image.height < stack;
-  const width = horizontal ? stack : shortSide;
   const height = horizontal ? shortSide : stack;
   const visibleLeft = Math.max(image.left, imageClip.left, panelClip.left);
   const visibleRight = Math.min(image.right, imageClip.right, panelClip.right);
   const visibleWidth = visibleRight - visibleLeft;
+  const labels = [...item.panel.children].filter(
+    (button) => !button.hasAttribute("hidden") && !button.firstElementChild,
+  ).length;
+  const columns = horizontal ? labels : Math.min(1, labels);
+  const minimum = horizontal ? stack : shortSide;
+  const extra = columns
+    ? Math.max(
+        0,
+        Math.min(
+          maxLabelWidth - actionSize,
+          Math.floor((visibleWidth - minimum - 2 * panelInset) / columns),
+        ),
+      )
+    : 0;
+  const width = minimum + extra * columns;
   if (visibleWidth < width || image.height < height) return;
   const originBox = origin.getBoundingClientRect();
   const rtl = getComputedStyle(origin).direction === "rtl";
@@ -204,6 +221,7 @@ function measure(
         left: `${x - originBox.left - origin.clientLeft}px`,
         top: `${y - originBox.top - origin.clientTop}px`,
         horizontal,
+        labelWidth: extra ? `${actionSize + extra}px` : "",
         classes,
         surfaceContainer,
       };
@@ -224,6 +242,8 @@ function positionPanel(
   if (panel.hidden !== hidden) panel.hidden = hidden;
   if (!position) return;
   panel.classList.toggle("ytt-feedback-row", position.horizontal);
+  if (panel.style.getPropertyValue("--ytt-label-width") !== position.labelWidth)
+    panel.style.setProperty("--ytt-label-width", position.labelWidth);
   if (panel.style.left !== position.left) panel.style.left = position.left;
   if (panel.style.top !== position.top) panel.style.top = position.top;
   for (const button of panel.children)
@@ -250,6 +270,13 @@ export function feedback(): void {
   GM_addStyle(styles);
   app((root, signal) => {
     const items = new Map<Element, Item>();
+    const renderIcon = feedbackIcons(signal, (action, path) => {
+      const index = actions.indexOf(action);
+      for (const item of items.values()) {
+        item.panel.children.item(index)?.replaceChildren(svg(path));
+        schedulePosition(item);
+      }
+    });
     const notices = new WeakMap<HTMLButtonElement, number>();
     const pendingPositions = new Set<Item>();
     const scrollPositions = new WeakMap<Element, number>();
@@ -682,6 +709,7 @@ export function feedback(): void {
     function rename(button: HTMLButtonElement, text: string): void {
       button.title = text;
       button.setAttribute("aria-label", text);
+      if (button.firstChild instanceof Text) button.firstChild.data = text;
     }
 
     function clearNotice(button: HTMLButtonElement, action: Action): void {
@@ -833,7 +861,7 @@ export function feedback(): void {
         button.type = "button";
         button.className = `ytt-action ytSpecButtonShapeNextHost ytSpecButtonShapeNextIconButton ytSpecButtonShapeNextOverlayDark ${tonalBackground}`;
         rename(button, message(action));
-        button.append(svg(icons[action]));
+        button.append(renderIcon(action));
         activation(
           button,
           () =>

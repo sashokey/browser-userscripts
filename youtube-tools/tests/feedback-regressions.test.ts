@@ -73,6 +73,332 @@ function actionSelector(id: string, label: string): string {
   return `#${id} .ytt-action[aria-label="${label}"]`;
 }
 
+function registerIcons(fixture: Fixture): void {
+  const { window } = fixture;
+  window.customElements.define(
+    "yt-icon",
+    class extends window.HTMLElement {
+      connectedCallback(): void {
+        const icon = this.getAttribute("icon");
+        const path =
+          icon === "yt-icons:hide"
+            ? "M1 3L6 8"
+            : icon === "yt-icons:remove"
+              ? "M6 3L1 8"
+              : undefined;
+        if (path)
+          this.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+      }
+    },
+  );
+}
+
+function buttonPaths(fixture: Fixture, id = "alpha"): (string | null)[] {
+  return [...fixture.document.querySelectorAll(`#${id} .ytt-action`)].map(
+    (button) => button.querySelector("svg path")?.getAttribute("d") ?? null,
+  );
+}
+
+void test("desktop uses current YouTube icons before any menu opens and leaves them unoutlined", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const button = await action(fixture, "alpha", interest);
+      assert.deepEqual(buttonPaths(fixture), ["M1 3L6 8", "M6 3L1 8"]);
+      assert.equal(fixture.element("#alpha").dataset["menuOpens"], undefined);
+      const svg = button.querySelector("svg");
+      assert.ok(svg);
+      assert.ok(
+        ["none", "rgba(0, 0, 0, 0)"].includes(
+          fixture.window.getComputedStyle(svg).stroke,
+        ),
+      );
+      assert.equal(fixture.storage.values.size, 0);
+    },
+    { prepare: registerIcons },
+  ));
+
+void test("late YouTube icon registration updates mounted cards without duplicating buttons", () =>
+  feedback("www.youtube.com", async (fixture) => {
+    const button = await action(fixture, "alpha", interest);
+    assert.deepEqual(buttonPaths(fixture), [null, null]);
+    registerIcons(fixture);
+    await fixture.settle();
+    assert.deepEqual(buttonPaths(fixture), ["M1 3L6 8", "M6 3L1 8"]);
+    assert.equal(await action(fixture, "alpha", interest), button);
+  }));
+
+void test("mobile collects missing icons from successive menus on narrow cards", () =>
+  feedback(
+    "m.youtube.com",
+    async (fixture) => {
+      const panel = fixture.element("#alpha .ytt-feedback");
+      const trigger = fixture.element("#alpha .fixture-trigger");
+      await fixture.until(() => panel.classList.contains("ytt-feedback-row"));
+      const width = Number.parseFloat(
+        panel.style.getPropertyValue("--ytt-label-width"),
+      );
+      assert.ok(width >= 44 && width * 2 + 8 + 6 <= 180);
+      trigger.click();
+      fixture
+        .element('[data-owner="alpha"] yt-list-item-view-model:first-child')
+        .remove();
+      await fixture.settle();
+      assert.deepEqual(buttonPaths(fixture), [null, channelIcon]);
+      fixture.document.body.click();
+      await fixture.settle();
+      fixture.element("#beta .fixture-trigger").click();
+      await fixture.until(
+        () => panel.style.getPropertyValue("--ytt-label-width") === "",
+      );
+      assert.deepEqual(buttonPaths(fixture), [interestIcon, channelIcon]);
+      assert.equal(fixture.element("#beta").dataset["nativeClicks"], undefined);
+    },
+    {
+      cards: alpha + beta,
+      prepare: (fixture) => {
+        fixture.geometry.set(
+          fixture.element("#alpha a"),
+          rectangle(30, 40, 180, 50),
+        );
+      },
+    },
+  ));
+
+void test("sharing artwork with a feedback resource cannot turn a different command into feedback", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      (await action(fixture, "alpha", channel)).click();
+      await fixture.settle();
+      assert.equal(
+        fixture.element("#alpha").dataset["nativeClicks"],
+        undefined,
+      );
+      assert.deepEqual(buttonPaths(fixture), [null, null]);
+    },
+    {
+      menu: {
+        rows: [
+          {
+            key: "other",
+            label: "Remove from list",
+            modelIcon: "REMOVE",
+            icon: "M3 4L5 6",
+            modelCommand: { playlistEditEndpoint: {} },
+          },
+        ],
+      },
+    },
+  ));
+
+void test("an incomplete native path leaves readable feedback until the shape finishes loading", () =>
+  feedback(
+    "m.youtube.com",
+    async (fixture) => {
+      const button = await action(fixture, "alpha", interest);
+      fixture.element("#alpha .fixture-trigger").click();
+      await fixture.settle();
+      assert.equal(button.textContent, interest);
+      const shape = fixture.document.querySelector(
+        '[role="menuitem"] svg path',
+      );
+      assert.ok(shape);
+      shape.setAttribute("d", "M0 0");
+      await fixture.settle();
+      assert.equal(button.textContent, interest);
+      shape.setAttribute("d", "M2 4L7 9");
+      await fixture.settle();
+      assert.deepEqual(buttonPaths(fixture), ["M2 4L7 9", null]);
+    },
+    { menu: { rows: [{ key: "interest", label: interest, icon: "MZ" }] } },
+  ));
+
+void test("mobile shows an unavailable notice inside a text button and restores the label on reuse", () =>
+  feedback("m.youtube.com", async (fixture) => {
+    const button = await action(fixture, "alpha", interest);
+    fixture.element("#alpha .fixture-trigger").remove();
+    button.click();
+    await fixture.settle();
+    assert.equal(button.textContent, "Unavailable");
+    fixture.element("#alpha a").setAttribute("href", "/watch?v=fixture0002");
+    await fixture.settle();
+    assert.equal(button.textContent, interest);
+    assert.equal(button.getAttribute("aria-label"), interest);
+  }));
+
+void test("a recycled card cannot supply stale feedback artwork from a delayed menu", () =>
+  feedback(
+    "m.youtube.com",
+    async (fixture) => {
+      const target = fixture.element("#alpha");
+      fixture.element("#alpha .fixture-trigger").click();
+      fixture.element("#alpha a").setAttribute("href", "/watch?v=fixture0002");
+      await fixture.settle();
+      fixture.signal(target, "fixture-open-native-menu");
+      await fixture.settle();
+      assert.deepEqual(buttonPaths(fixture), [null, null]);
+    },
+    { menu: { delayed: true } },
+  ));
+
+void test("a shared remove shape cannot select a playlist edit without rendered row data", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const card = fixture.element("#alpha");
+      setInlineMenu(card, {
+        actions: [
+          {
+            label: "Remove from list",
+            icon: "REMOVE",
+            command: { playlistEditEndpoint: {} },
+          },
+        ],
+      });
+      (await action(fixture, "alpha", channel)).click();
+      await fixture.settle();
+      assert.equal(card.dataset["nativeClicks"], undefined);
+    },
+    {
+      prepare: registerIcons,
+      menu: {
+        rows: [{ key: "other", label: "Remove from list", icon: "M6 3L1 8" }],
+      },
+    },
+  ));
+
+void test("feedback recognizes a localized title from the card when a rendered row has no model", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      setInlineMenu(fixture.element("#alpha"), {
+        actions: [
+          { key: "interest", label: "Deze video niet tonen", icon: "HIDE" },
+          { key: "channel", label: "Kanaal niet aanbevelen", icon: "REMOVE" },
+        ],
+      });
+      (await action(fixture, "alpha", channel)).click();
+      await fixture.settle();
+      assert.equal(
+        fixture.element("#alpha").dataset["selection"],
+        "channel:/watch?v=fixture0001",
+      );
+    },
+    {
+      prepare: registerIcons,
+      menu: {
+        rows: [
+          { key: "interest", label: "Deze video niet tonen", icon: "M1 3L6 8" },
+          { key: "channel", label: "Kanaal niet aanbevelen", icon: "M3 9L2 7" },
+        ],
+      },
+    },
+  ));
+
+for (const host of hosts) {
+  void test(`${host} selects a renamed native action by its resource when its artwork changes`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        (await action(fixture, "alpha", channel)).click();
+        await fixture.settle();
+        assert.equal(
+          fixture.element("#alpha").dataset["selection"],
+          "channel:/watch?v=fixture0001",
+        );
+      },
+      {
+        menu: {
+          rows: [
+            {
+              key: "interest",
+              label: "Hide this video",
+              modelIcon: "HIDE",
+              icon: "M6 4L5 9",
+            },
+            {
+              key: "channel",
+              label: "Never suggest this creator",
+              modelIcon: "REMOVE",
+              icon: "M8 3L7 9",
+            },
+          ],
+        },
+      },
+    ));
+
+  void test(`${host} uses the opened menu when no icon renderer is available and reuses only its shapes`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        const target = fixture.element("#alpha");
+        const first = await action(fixture, "alpha", interest);
+        assert.equal(first.textContent, interest);
+        assert.equal(target.dataset["menuOpens"], undefined);
+        fixture.element("#alpha .fixture-trigger").click();
+        await fixture.settle();
+        assert.deepEqual(buttonPaths(fixture), ["M4 5L8 9", "M2 9L5 7"]);
+        assert.deepEqual(buttonPaths(fixture, "beta"), [
+          "M4 5L8 9",
+          "M2 9L5 7",
+        ]);
+        assert.equal(first.textContent, "");
+        assert.equal(target.dataset["nativeClicks"], undefined);
+        assert.equal(
+          fixture.document.querySelectorAll("[role=menuitem] svg").length,
+          2,
+        );
+        fixture.document.body.click();
+        await fixture.settle();
+        fixture
+          .element("#alpha")
+          .insertAdjacentHTML("afterend", card("gamma", "fixture0003"));
+        await fixture.settle();
+        assert.deepEqual(buttonPaths(fixture, "gamma"), [
+          "M4 5L8 9",
+          "M2 9L5 7",
+        ]);
+      },
+      {
+        cards: alpha + beta,
+        menu: {
+          rows: [
+            { key: "channel", label: channel, icon: "M2 9L5 7" },
+            { key: "interest", label: interest, icon: "M4 5L8 9" },
+          ],
+        },
+      },
+    ));
+
+  void test(`${host} ignores a duplicate action and an unrelated menu graphic`, () =>
+    feedback(
+      host,
+      async (fixture) => {
+        const button = await action(fixture, "alpha", interest);
+        fixture.element("#alpha .fixture-trigger").click();
+        await fixture.settle();
+        assert.deepEqual(buttonPaths(fixture), [null, null]);
+        fixture.document.body.click();
+        button.click();
+        await fixture.settle();
+        assert.equal(
+          fixture.element("#alpha").dataset["nativeClicks"],
+          undefined,
+        );
+      },
+      {
+        menu: {
+          rows: [
+            { key: "other", label: "Share", icon: interestIcon },
+            { key: "interest", label: interest, icon: "M1 2L8 4" },
+            { key: "second", label: interest, icon: "M8 3L5 4" },
+          ],
+        },
+      },
+    ));
+}
+
 async function action(
   fixture: Fixture,
   id: string,

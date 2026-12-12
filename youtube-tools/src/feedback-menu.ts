@@ -13,15 +13,9 @@ const nativeControl =
   "[role=menuitem],[role=menuitem] button,ytd-menu-service-item-renderer,ytd-menu-service-item-renderer>button,ytm-menu-service-item-renderer,ytm-menu-service-item-renderer>button,tp-yt-paper-item";
 const disabled = ':disabled,[disabled],[aria-disabled="true" i],[inert]';
 
-export const icons = {
-  interest:
-    "M12 1C5.925 1 1 5.925 1 12s4.925 11 11 11 11-4.925 11-11S18.075 1 12 1Zm0 2a9 9 0 018.246 12.605L4.755 6.661A8.99 8.99 0 0112 3ZM3.754 8.393l15.491 8.944A9 9 0 013.754 8.393Z",
-  channel:
-    "M12 1C5.925 1 1 5.925 1 12s4.925 11 11 11 11-4.925 11-11S18.075 1 12 1Zm0 2a9 9 0 110 18.001A9 9 0 0112 3Zm4 8H8a1 1 0 000 2h8a1 1 0 000-2Z",
-};
-export type Action = keyof typeof icons;
 export const actions = ["interest", "channel"] as const;
-const menuIcons: Record<Action, string> = {
+export type Action = (typeof actions)[number];
+export const menuIcons: Record<Action, string> = {
   interest: "HIDE",
   channel: "REMOVE",
 };
@@ -175,6 +169,25 @@ function otherMenuCommand(command: object): boolean {
   );
 }
 
+function resourceAction(row: unknown): Action | undefined {
+  const name = read(
+    row,
+    "leadingImage",
+    "sources",
+    "0",
+    "clientResource",
+    "imageName",
+  );
+  return actions.find((action) => name === menuIcons[action]);
+}
+
+function labelAction(text: string): Action | undefined {
+  const label = normalize(text);
+  return actions.find((action) =>
+    feedbackLabels(action).some((value) => normalize(value) === label),
+  );
+}
+
 export function availableActions(element: Element): Set<Action> | undefined {
   const trigger = element.querySelector(triggerSelector);
   const items = inlineMenuItems(trigger);
@@ -187,27 +200,15 @@ export function availableActions(element: Element): Set<Action> | undefined {
     const row = read(item, "listItemViewModel");
     const command = rowCommand(row);
     if (!command || typeof command !== "object") return;
-    const image = read(
-      row,
-      "leadingImage",
-      "sources",
-      "0",
-      "clientResource",
-      "imageName",
-    );
-    const byIcon = actions.find((action) => image === menuIcons[action]);
+    const byIcon = resourceAction(row);
     if (!read(command, "feedbackEndpoint")) {
       if (!byIcon && otherMenuCommand(command)) continue;
       return;
     }
     if (!feedbackToken(row)) return;
     const title = read(row, "title", "content");
-    const label = typeof title === "string" ? normalize(title) : undefined;
     const action =
-      byIcon ??
-      actions.find((action) =>
-        feedbackLabels(action).some((text) => normalize(text) === label),
-      );
+      byIcon ?? (typeof title === "string" ? labelAction(title) : undefined);
     if (!action) return;
     available.add(action);
   }
@@ -229,22 +230,25 @@ function menuIdentity(trigger: HTMLElement): MenuIdentity {
   return marker ? { tokens, marker } : { tokens };
 }
 
+function menuAnchor(menu: Element): Element | undefined {
+  return [
+    read(menu, "positionTarget"),
+    read(menu.closest("tp-yt-iron-dropdown"), "positionTarget"),
+  ].find(
+    (node): node is Element =>
+      node instanceof Element &&
+      node !== document.body &&
+      node !== document.documentElement,
+  );
+}
+
 function menuOwner(
   menu: Element,
   operation: Operation,
   { tokens, marker }: MenuIdentity,
 ): "anchor" | "row" | "conflict" | undefined {
   const { item, trigger } = operation;
-  const targets = [
-    read(menu, "positionTarget"),
-    read(menu.closest("tp-yt-iron-dropdown"), "positionTarget"),
-  ];
-  const anchor = targets.find(
-    (node) =>
-      node instanceof Element &&
-      node !== document.body &&
-      node !== document.documentElement,
-  );
+  const anchor = menuAnchor(menu);
   if (
     anchor instanceof Element &&
     (!item.element.contains(anchor) ||
@@ -262,10 +266,26 @@ function menuOwner(
   if (present.length || (markedRow && visible(markedRow))) return "row";
 }
 
-function matchingAction(
+function inlineActions(trigger: Element) {
+  const titles = new Map<string, Action | undefined>();
+  for (const item of inlineMenuItems(trigger) ?? []) {
+    const row = read(item, "listItemViewModel");
+    const title = read(row, "title", "content");
+    if (typeof title !== "string" || !title.trim()) continue;
+    const key = normalize(title);
+    const action =
+      !titles.has(key) && feedbackToken(row)
+        ? (resourceAction(row) ?? labelAction(title))
+        : undefined;
+    titles.set(key, action);
+  }
+  return titles;
+}
+
+function feedbackRows(
   menu: Element,
-  action: Action,
-): HTMLElement | undefined {
+  titles: ReadonlyMap<string, Action | undefined>,
+) {
   const rows = new Map<Element, HTMLElement>();
   for (const node of menu.querySelectorAll(nativeControl)) {
     if (!(node instanceof HTMLElement) || !visible(node)) continue;
@@ -274,22 +294,85 @@ function matchingAction(
     const prior = rows.get(row);
     if (!prior || prior.contains(node)) rows.set(row, node);
   }
-  const enabled = [...rows].filter(([, control]) => !control.closest(disabled));
-  const byIcon = enabled.filter(([row]) =>
-    [...row.querySelectorAll("path")].some(
-      (path) => path.getAttribute("d") === icons[action],
-    ),
-  );
-  if (byIcon.length) return byIcon.length === 1 ? byIcon[0]?.[1] : undefined;
-  const targets = new Set(feedbackLabels(action).map(normalize));
-  const matched = enabled.filter(([row, control]) =>
-    targets.has(
-      normalize(
-        control.innerText || (row instanceof HTMLElement ? row.innerText : ""),
-      ),
-    ),
-  );
-  return matched.length === 1 ? matched[0]?.[1] : undefined;
+  const matches = new Map<
+    Action,
+    { row: Element; control: HTMLElement } | undefined
+  >();
+  for (const [row, control] of rows) {
+    if (control.closest(disabled)) continue;
+    const data = read(row, "data");
+    const token = feedbackToken(data);
+    if (rowCommand(data) && !token) continue;
+    const title = normalize(control.innerText || row.textContent || "");
+    const label = labelAction(title);
+    const action =
+      (token && resourceAction(data)) ?? label ?? titles.get(title);
+    if (!action || (label && label !== action)) continue;
+    if (titles.has(title) && titles.get(title) !== action) continue;
+    matches.set(action, matches.has(action) ? undefined : { row, control });
+  }
+  return matches;
+}
+
+export function watchMenuIcons(
+  signal: AbortSignal,
+  collect: (action: Action, row: Element) => void,
+): void {
+  let cancel: (() => void) | undefined;
+  const options = {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["d", "hidden"],
+  };
+
+  function watch(event: MouseEvent): void {
+    if (!(event.target instanceof Element)) return;
+    const trigger = event.target.closest(triggerSelector);
+    const anchor = trigger
+      ?.closest(".ytt-feedback-card")
+      ?.querySelector(".ytt-feedback-thumbnail");
+    if (
+      !trigger ||
+      !(anchor instanceof HTMLAnchorElement) ||
+      openMenus().length
+    )
+      return;
+    cancel?.();
+    const href = anchor.href;
+    const route = location.href;
+    const titles = inlineActions(trigger);
+    const changes = new MutationObserver(() => {
+      if (
+        !anchor.isConnected ||
+        anchor.href !== href ||
+        !trigger.isConnected ||
+        !sameRoute(route)
+      )
+        return stop();
+      const menus = openMenus();
+      const [menu] = menus;
+      if (!menu || menus.length !== 1) return;
+      const target = menuAnchor(menu);
+      if (target && !target.contains(trigger) && !trigger.contains(target))
+        return stop();
+      changes.disconnect();
+      changes.observe(menu, options);
+      for (const [action, match] of feedbackRows(menu, titles)) {
+        if (match) collect(action, match.row);
+      }
+    });
+    const timer = window.setTimeout(stop, menuTimeout);
+    function stop(): void {
+      changes.disconnect();
+      window.clearTimeout(timer);
+      cancel = undefined;
+    }
+    cancel = stop;
+    changes.observe(document.body, options);
+  }
+
+  document.addEventListener("click", watch, { capture: true, signal });
+  signal.addEventListener("abort", () => cancel?.(), { once: true });
 }
 
 function waitForMenuAction(
@@ -529,6 +612,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
     }
     try {
       const identity = menuIdentity(trigger);
+      const titles = inlineActions(trigger);
       marker = identity.marker;
       trigger.click();
       const legacy = openedLegacyMenu(trigger, current.route);
@@ -543,7 +627,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         });
       function selectedEntry(menu: Element): HTMLElement | undefined {
         const owner = ownership(menu);
-        const entry = matchingAction(menu, action);
+        const entry = feedbackRows(menu, titles).get(action)?.control;
         if (!entry || owner === "conflict" || !owner) return;
         if (owner === "anchor") return entry;
         const row = entry.closest(nativeRow) ?? entry;

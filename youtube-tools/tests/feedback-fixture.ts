@@ -1,9 +1,7 @@
 export const interest = "Not interested";
 export const channel = "Don't recommend channel";
-export const interestIcon =
-  "M12 1C5.925 1 1 5.925 1 12s4.925 11 11 11 11-4.925 11-11S18.075 1 12 1Zm0 2a9 9 0 018.246 12.605L4.755 6.661A8.99 8.99 0 0112 3ZM3.754 8.393l15.491 8.944A9 9 0 013.754 8.393Z";
-export const channelIcon =
-  "M12 1C5.925 1 1 5.925 1 12s4.925 11 11 11 11-4.925 11-11S18.075 1 12 1Zm0 2a9 9 0 110 18.001A9 9 0 0112 3Zm4 8H8a1 1 0 000 2h8a1 1 0 000-2Z";
+export const interestIcon = "M3 3L12 12";
+export const channelIcon = "M3 9H15";
 type Row = {
   key: string;
   label: string;
@@ -130,7 +128,10 @@ export function installNativeMenu({
             `<yt-list-item-view-model ${rowAttributes}><button type="button" role="menuitem" ${attributes}>${icon ? `<svg width="24" height="24" aria-hidden="true"><path d="${icon}"></path></svg>` : ""}</button></yt-list-item-view-model>`,
           );
           const wrong = conflictingRow && key === "channel";
-          if (linkToCard && mobile && key === "channel")
+          if (
+            linkToCard &&
+            ((mobile && key === "channel") || rows[index]?.modelIcon)
+          )
             Object.assign(menu.lastElementChild ?? {}, {
               data: wrong ? rowData("beta", key) : itemData[index],
             });
@@ -234,7 +235,7 @@ export function setInlineMenu(
   const button = element.querySelector("button.fixture-trigger");
   if (!button) throw new Error("Missing menu trigger");
   const current = button.closest("button-view-model");
-  const view = document.createElement("button-view-model");
+  const view = element.ownerDocument.createElement("button-view-model");
   const listItems: object[] = actions.map(({ label, icon, key, command }) => ({
     listItemViewModel: {
       title: { content: label },
