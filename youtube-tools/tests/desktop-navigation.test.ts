@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { appTag, hosts, withFixture } from "./fixture-dom.ts";
+
+const createIcon =
+  "M12 3a1 1 0 00-1 1v7H4a1 1 0 000 2h7v7a1 1 0 002 0v-7h7a1 1 0 000-2h-7V4a1 1 0 00-1-1Z";
+
+const masthead = `<ytd-masthead><div id="buttons">
+  <ytd-button-renderer id="create">
+    <yt-button-shape><button aria-label="Создать"><svg><path d="${createIcon}"/></svg></button></yt-button-shape>
+  </ytd-button-renderer>
+  <ytd-button-renderer id="other">
+    <yt-button-shape><button aria-label="Другое"><svg><path d="M1 1h2"/></svg></button></yt-button-shape>
+  </ytd-button-renderer>
+  <ytd-notification-topbar-button-renderer id="notifications"></ytd-notification-topbar-button-renderer>
+</div></ytd-masthead>`;
+
+function compactEntry(href: string, label: string): string {
+  return `<ytd-mini-guide-entry-renderer>
+    <a id="endpoint" class="yt-simple-endpoint" href="${href}" title="${label}" aria-label="${label}">
+      <yt-icon id="icon"><svg><path d="M1 1h2"/></svg></yt-icon>
+      <span class="title">${label}</span>
+    </a>
+  </ytd-mini-guide-entry-renderer>`;
+}
+
+function guideEntry(href: string, label: string, path: string): string {
+  return `<ytd-guide-entry-renderer>
+    <a id="endpoint" href="${href}" title="${label}">
+      <tp-yt-paper-item><yt-icon><svg><path d="${path}"/></svg></yt-icon>${label}</tp-yt-paper-item>
+    </a>
+  </ytd-guide-entry-renderer>`;
+}
+
+const watchLaterPath = "M2 2h3";
+const historyPath = "M3 3h4";
+const compactGuide = `<ytd-mini-guide-renderer>
+  <div id="items">
+    ${compactEntry("/", "Главная")}
+    ${compactEntry("/shorts/", "Shorts")}
+    ${compactEntry("/feed/subscriptions", "Подписки")}
+    ${compactEntry("/feed/you", "Вы")}
+  </div>
+</ytd-mini-guide-renderer>`;
+const expandedGuide = `<ytd-guide-renderer>
+  ${guideEntry("/feed/subscriptions", "Подписки", "M4 4h5")}
+  <ytd-guide-collapsible-section-entry-renderer>
+    <div id="section-items">
+      ${guideEntry("/feed/history", "История", historyPath)}
+      ${guideEntry("/playlist?list=WL", "Смотреть позже", watchLaterPath)}
+    </div>
+  </ytd-guide-collapsible-section-entry-renderer>
+</ytd-guide-renderer>`;
+
+const compactLinks = "ytd-mini-guide-renderer a";
+const originalRoutes = ["/", "/shorts/", "/feed/subscriptions", "/feed/you"];
+const updatedRoutes = ["/", "/playlist?list=WL", "/feed/history", "/feed/you"];
+
+for (const host of hosts) {
+  const app = appTag(host);
+
+  void test(`${host} only hides the desktop Create control in the masthead`, () =>
+    withFixture({ host, html: `<${app}>${masthead}</${app}>` }, (fixture) => {
+      assert.equal(fixture.visible("#create"), host === "m.youtube.com");
+      assert.equal(fixture.visible("#other"), true);
+      assert.equal(fixture.visible("#notifications"), true);
+    }));
+}
+
+void test("desktop compact guide uses the labels, links, and icons from You", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      html: `<ytd-app>${compactGuide}${expandedGuide}</ytd-app>`,
+    },
+    ({ document, window }) => {
+      const links = Array.from(document.querySelectorAll(compactLinks));
+      assert.deepEqual(
+        links.map((link) => link.getAttribute("href")),
+        updatedRoutes,
+      );
+      for (const [link, label, caption, path] of [
+        [links[1], "Смотреть позже", "Смотреть\nпозже", watchLaterPath],
+        [links[2], "История", "История", historyPath],
+      ] as const) {
+        assert.ok(link);
+        assert.equal(link.getAttribute("aria-label"), label);
+        assert.equal(link.getAttribute("title"), label);
+        assert.equal(link.querySelector(".title")?.textContent, caption);
+        assert.equal(link.querySelector("svg path")?.getAttribute("d"), path);
+
+        let nativeActivation = false;
+        link.parentElement?.addEventListener("click", () => {
+          nativeActivation = true;
+        });
+        const click = new window.Event("click", {
+          bubbles: true,
+          cancelable: true,
+        });
+        assert.equal(link.dispatchEvent(click), true);
+        assert.equal(nativeActivation, false);
+      }
+
+      const fullSubscriptions = document.querySelector(
+        'ytd-guide-renderer a[href="/feed/subscriptions"]',
+      );
+      assert.equal(fullSubscriptions?.getAttribute("title"), "Подписки");
+    },
+  ));
+
+void test("desktop shortcuts work before the guide loads and adopt its icons when it appears", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      language: "ru-RU",
+      html: `<ytd-app><div id="content">${compactGuide}</div><div id="guide-inner-content"></div></ytd-app>`,
+    },
+    async (fixture) => {
+      const routes = () =>
+        Array.from(fixture.document.querySelectorAll(compactLinks), (link) =>
+          link.getAttribute("href"),
+        );
+      assert.deepEqual(routes(), updatedRoutes);
+      const later = fixture.element(
+        'ytd-mini-guide-renderer a[href="/playlist?list=WL"]',
+      );
+      assert.equal(later.getAttribute("aria-label"), "Смотреть позже");
+      assert.ok(later.querySelector("svg path")?.getAttribute("d"));
+      assert.equal(
+        later.querySelector(".title")?.textContent,
+        "Смотреть\nпозже",
+      );
+
+      fixture.element("#guide-inner-content").innerHTML = expandedGuide;
+      await fixture.settle();
+      assert.deepEqual(routes(), updatedRoutes);
+      assert.equal(
+        later.querySelector("svg path")?.getAttribute("d"),
+        watchLaterPath,
+      );
+      fixture
+        .element('ytd-guide-renderer a[href="/playlist?list=WL"]')
+        .setAttribute("title", "Посмотреть позже");
+      await fixture.settle();
+      assert.equal(later.getAttribute("aria-label"), "Посмотреть позже");
+      assert.equal(
+        later.querySelector(".title")?.textContent,
+        "Посмотреть\nпозже",
+      );
+
+      fixture.element("#content").innerHTML = compactGuide;
+      fixture.navigate("/feed/history");
+      await fixture.settle();
+      assert.deepEqual(routes(), updatedRoutes);
+    },
+  ));
+
+void test("desktop Watch later fits two lines in the standard compact button height", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      language: "ru-RU",
+      html: `<style>
+        ytd-mini-guide-entry-renderer a#endpoint { padding: 16px 0 14px }
+        ytd-mini-guide-entry-renderer .title { line-height: 16px }
+      </style><ytd-app>${compactGuide}</ytd-app>`,
+    },
+    ({ document, window }) => {
+      const verticalSpace = (href: string) => {
+        const link = document.querySelector(
+          `ytd-mini-guide-renderer a[href="${href}"]`,
+        );
+        const caption = link?.querySelector(".title");
+        assert.ok(link && caption && caption.textContent);
+        const button = window.getComputedStyle(link);
+        return (
+          Number.parseFloat(button.paddingTop) +
+          Number.parseFloat(button.paddingBottom) +
+          Number.parseFloat(window.getComputedStyle(caption).lineHeight) *
+            caption.textContent.split("\n").length
+        );
+      };
+      assert.equal(
+        verticalSpace("/playlist?list=WL"),
+        verticalSpace("/feed/history"),
+      );
+    },
+  ));
+
+void test("desktop shortcuts use the English labels before the full guide loads", () =>
+  withFixture(
+    { host: "www.youtube.com", html: `<ytd-app>${compactGuide}</ytd-app>` },
+    ({ document }) =>
+      assert.deepEqual(
+        Array.from(document.querySelectorAll(compactLinks), (link) =>
+          link.getAttribute("aria-label"),
+        ),
+        ["Главная", "Watch later", "History", "Вы"],
+      ),
+  ));
+
+void test("desktop shortcuts survive guide reparenting without navigation", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      html: `<ytd-app><div>${compactGuide}</div><div id="next"></div>${expandedGuide}</ytd-app>`,
+    },
+    async (fixture) => {
+      const next = fixture.element("#next");
+      next.append(fixture.element("ytd-mini-guide-renderer"));
+      await fixture.settle();
+      next.innerHTML = compactGuide;
+      await fixture.settle();
+      assert.deepEqual(
+        Array.from(next.querySelectorAll(compactLinks), (link) =>
+          link.getAttribute("href"),
+        ),
+        updatedRoutes,
+      );
+    },
+  ));
+
+void test("the shortcuts leave mobile and YouTube Music navigation alone", async () => {
+  for (const host of ["m.youtube.com", "music.youtube.com"] as const) {
+    await withFixture(
+      { host, html: `<ytd-app>${compactGuide}${expandedGuide}</ytd-app>` },
+      ({ document }) =>
+        assert.deepEqual(
+          Array.from(document.querySelectorAll(compactLinks), (link) =>
+            link.getAttribute("href"),
+          ),
+          originalRoutes,
+        ),
+    );
+  }
+});

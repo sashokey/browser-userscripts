@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  appTag,
+  hosts,
+  preferences,
+  withFixture,
+  type Fixture,
+  type Host,
+} from "./fixture-dom.ts";
+import { translations } from "./locales.ts";
+
+const keyboard =
+  '<ytd-compact-link-renderer class="keyboard">Keyboard shortcuts</ytd-compact-link-renderer>';
+const desktopMenu = (rows: string) =>
+  `<ytd-popup-container><tp-yt-iron-dropdown aria-hidden="false"><ytd-multi-page-menu-renderer>${rows}</ytd-multi-page-menu-renderer></tp-yt-iron-dropdown></ytd-popup-container>`;
+
+function settings(host: Host, rows = keyboard): string {
+  const app = appTag(host);
+  return `<${app}>${host === "m.youtube.com" ? "<ytm-settings><button>Switch account</button></ytm-settings>" : desktopMenu(rows)}</${app}>`;
+}
+
+function identifyKeyboard(fixture: Fixture): void {
+  for (const row of fixture.document.querySelectorAll(".keyboard"))
+    Object.assign(row, { data: { icon: { iconType: "KEYBOARD" } } });
+}
+
+function controls(fixture: Fixture): HTMLElement[] {
+  return [...fixture.document.querySelectorAll<HTMLElement>(".ytt-setting")];
+}
+
+for (const host of hosts) {
+  const html = settings(host);
+  const path = host === "m.youtube.com" ? "/select_site" : "/";
+
+  for (const locale of translations) {
+    void test(`${host} labels settings in ${locale.language || "the default language"}`, () =>
+      withFixture(
+        {
+          host,
+          html,
+          path,
+          language: locale.language,
+          prepare: identifyKeyboard,
+        },
+        (fixture) => {
+          const labels = controls(fixture).map((control) =>
+            control.textContent.trim(),
+          );
+          assert.ok(labels.includes(locale.watched), labels.join(", "));
+          assert.ok(labels.includes(locale.audio), labels.join(", "));
+        },
+      ));
+  }
+
+  void test(`${host} persists independent settings and applies a remote change`, async () => {
+    const storage = preferences();
+    const options = { host, html, path, storage, prepare: identifyKeyboard };
+    await withFixture(options, (fixture) => {
+      const watched = controls(fixture).find((control) =>
+        control.textContent.includes("Watched videos"),
+      );
+      const audio = controls(fixture).find((control) =>
+        control.textContent.includes("Audio only"),
+      );
+      assert.ok(watched && audio);
+      watched.click();
+      assert.equal(watched.getAttribute("aria-checked"), "true");
+      assert.equal(audio.getAttribute("aria-checked"), "false");
+    });
+    await withFixture(options, (fixture) => {
+      assert.equal(storage.values.get("showWatched"), true);
+      fixture.change("audioOnly", true, true);
+      assert.deepEqual(
+        controls(fixture).map((control) =>
+          control.getAttribute("aria-checked"),
+        ),
+        ["true", "true"],
+      );
+    });
+  });
+}
+
+void test("desktop installs settings only after the keyboard shortcut row is unique", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      html: settings("www.youtube.com", keyboard.repeat(2)),
+      prepare: identifyKeyboard,
+    },
+    async (fixture) => {
+      assert.equal(controls(fixture).length, 0);
+      fixture.element(".keyboard").remove();
+      fixture.signal(
+        fixture.element("tp-yt-iron-dropdown"),
+        "iron-overlay-opened",
+      );
+      await fixture.until(() => controls(fixture).length === 2);
+      fixture.element("ytd-multi-page-menu-renderer").replaceChildren();
+      await fixture.settle();
+      assert.equal(controls(fixture).length, 0);
+    },
+  ));
