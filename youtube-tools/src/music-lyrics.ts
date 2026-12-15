@@ -50,7 +50,11 @@ function tabControls(page: Element) {
     .querySelector("#side-panel > tp-yt-paper-tabs")
     ?.querySelectorAll<HTMLElement>(buttonSelector);
   const data = read(page, "tabs");
-  if (!buttons || !Array.isArray(data) || buttons.length !== data.length)
+  if (
+    buttons === undefined ||
+    !Array.isArray(data) ||
+    buttons.length !== data.length
+  )
     return;
   const tabs: unknown[] = data;
   const lyrics =
@@ -65,7 +69,9 @@ function tabControls(page: Element) {
           undefined,
       )
     ];
-  return lyrics && queue ? { lyrics, queue, buttons } : undefined;
+  return lyrics !== undefined && queue !== undefined
+    ? { lyrics, queue, buttons }
+    : undefined;
 }
 
 function selected(button: HTMLElement): boolean {
@@ -105,7 +111,7 @@ export function musicLyrics(
   }
 
   function stopPresentation(): void {
-    if (!presentation) return;
+    if (presentation === undefined) return;
     presentation.controller.abort();
     presentation.panel.removeAttribute(activeLyricsPanel);
     presentation.panel.removeAttribute(pendingLyricsPanel);
@@ -115,7 +121,7 @@ export function musicLyrics(
   }
 
   function finishTransition(): number {
-    if (!transition) return lyricsTimeout;
+    if (transition === undefined) return lyricsTimeout;
     const { panel, until, timer } = transition;
     transition = undefined;
     window.clearTimeout(timer);
@@ -130,10 +136,9 @@ export function musicLyrics(
     transition = {
       panel,
       until: performance.now() + lyricsTimeout,
-      timer: window.setTimeout(
-        () => panel.removeAttribute(pendingLyricsPanel),
-        lyricsTimeout,
-      ),
+      timer: window.setTimeout(() => {
+        panel.removeAttribute(pendingLyricsPanel);
+      }, lyricsTimeout),
     };
   }
 
@@ -147,7 +152,7 @@ export function musicLyrics(
       return request;
     }
     const version = webVersion();
-    if (!version || !timeout) {
+    if (version === undefined || version === "" || timeout === 0) {
       request.result = { lyrics: undefined };
       return request;
     }
@@ -164,7 +169,7 @@ export function musicLyrics(
     ).then((lyrics) => {
       if (lookup !== request) return;
       request.result = { lyrics };
-      if (lyrics) cached = { id, lyrics };
+      if (lyrics !== undefined) cached = { id, lyrics };
       refresh();
     });
     return request;
@@ -191,9 +196,12 @@ export function musicLyrics(
     const lyrics = request.result?.lyrics;
     panel.toggleAttribute(
       pendingLyricsPanel,
-      !request.result && request.available !== false,
+      request.result === undefined && request.available !== false,
     );
-    const plain = !!request.result && !lyrics && request.available !== false;
+    const plain =
+      request.result !== undefined &&
+      lyrics === undefined &&
+      request.available !== false;
     panel.toggleAttribute(plainLyricsPanel, plain);
     if (plain) {
       presentation.updatePlain ??= followPlainLyrics(
@@ -203,7 +211,7 @@ export function musicLyrics(
       );
       presentation.updatePlain();
     }
-    if (lyrics) {
+    if (lyrics !== undefined) {
       presentation.viewport ??= renderLyrics(
         panel,
         video,
@@ -212,11 +220,13 @@ export function musicLyrics(
       );
     }
     const { viewport } = presentation;
-    if (viewport && viewport.parentElement !== panel) panel.append(viewport);
+    if (viewport !== undefined && viewport.parentElement !== panel)
+      panel.append(viewport);
   }
 
   function rememberTab(event: Event): void {
-    if (!page || !event.isTrusted || !(event.target instanceof Element)) return;
+    if (page === null || !event.isTrusted || !(event.target instanceof Element))
+      return;
     if (
       event.type === "keydown" &&
       (!(event instanceof KeyboardEvent) ||
@@ -224,15 +234,20 @@ export function musicLyrics(
     )
       return;
     const button = event.target.closest(buttonSelector);
-    if (!button || button.getAttribute("aria-disabled") === "true") return;
+    if (button === null || button.getAttribute("aria-disabled") === "true")
+      return;
     const tabs = tabControls(page);
-    if (tabs && [...tabs.buttons].some((header) => header === button)) {
+    if (
+      tabs !== undefined &&
+      [...tabs.buttons].some((header) => header === button)
+    ) {
       prefersLyrics = button === tabs.lyrics;
     }
   }
 
   function refresh(): void {
-    const opened = page?.hasAttribute("player-page-open") ? page : null;
+    const opened =
+      page?.hasAttribute("player-page-open") === true ? page : null;
     const candidate = opened?.querySelector<HTMLElement>(panelSelector);
     const data = read(candidate, "data");
     const rendersLyrics = hasLyricsEndpoint(data);
@@ -240,40 +255,48 @@ export function musicLyrics(
     const video = opened?.querySelector<HTMLVideoElement>(
       "#movie_player video.html5-main-video",
     );
-    const id = video && trackId(video);
+    const id = video == null ? undefined : trackId(video);
     const tabs =
-      opened && prefersLyrics && (!rendersLyrics || lookup?.available === false)
+      opened !== null &&
+      prefersLyrics === true &&
+      (!rendersLyrics || lookup?.available === false)
         ? tabControls(opened)
         : undefined;
-    const lyricsSelected = tabs && selected(tabs.lyrics);
-    const queueSelected = tabs && selected(tabs.queue);
+    const lyricsSelected = tabs !== undefined && selected(tabs.lyrics);
+    const queueSelected = tabs !== undefined && selected(tabs.queue);
     const panel =
-      candidate && (rendersLyrics || (lyricsSelected && !data))
+      candidate != null && (rendersLyrics || (lyricsSelected && !Boolean(data)))
         ? candidate
         : undefined;
-    if (!video || !id || !(panel || lyricsSelected || queueSelected)) {
+    if (
+      video == null ||
+      id === undefined ||
+      id === "" ||
+      !(panel !== undefined || lyricsSelected || queueSelected)
+    ) {
       stopPresentation();
       stopLookup();
-      if (panel && !id) waitForTrack(panel);
+      if (panel !== undefined && (id === undefined || id === ""))
+        waitForTrack(panel);
       else finishTransition();
       return;
     }
     const timeout = finishTransition();
     const request = lookup?.id === id ? lookup : startLookup(id, timeout);
-    if (request.available === false && tabs && lyricsSelected) {
+    if (request.available === false && tabs !== undefined && lyricsSelected) {
       stopPresentation();
       select(request, tabs.queue);
-    } else if (panel) {
+    } else if (panel !== undefined) {
       show(panel, video, request);
     } else {
       stopPresentation();
-      if (request.available === true && tabs && queueSelected)
+      if (request.available === true && tabs !== undefined && queueSelected)
         select(request, tabs.lyrics);
     }
   }
 
   return (app) => {
-    if (page && app?.contains(page)) return;
+    if (page !== null && app?.contains(page) === true) return;
     const next = app?.querySelector(pageSelector) ?? null;
     if (page === next) return;
     observer.disconnect();
@@ -282,7 +305,7 @@ export function musicLyrics(
     stopLookup();
     finishTransition();
     page = next;
-    if (!page) return;
+    if (page === null) return;
     pageLifetime = new AbortController();
     const signal = pageLifetime.signal;
     observer.observe(page, {

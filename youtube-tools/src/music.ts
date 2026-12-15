@@ -66,7 +66,8 @@ function observeAssignment(
   get: () => unknown,
   update: (value: unknown) => void,
 ): boolean {
-  if (!property?.configurable || !property.writable) return false;
+  if (property?.configurable !== true || property.writable !== true)
+    return false;
   try {
     return Reflect.defineProperty(owner, key, {
       configurable: true,
@@ -142,7 +143,7 @@ function track(data: unknown): Track | undefined {
     id(read(data, "videoId")) ??
     id(read(data, "playlistItemData", "videoId")) ??
     endpoints.map((endpoint) => id(read(endpoint, "videoId"))).find(Boolean);
-  if (!videoId) return;
+  if (videoId === undefined) return;
   for (const endpoint of endpoints) {
     if (read(endpoint, "videoId") !== videoId) continue;
     const kind = read(
@@ -210,7 +211,8 @@ function watchId(): string | undefined {
 }
 
 function currentList(): string | undefined {
-  if (location.pathname !== "/watch" && location.pathname !== "/playlist") return;
+  if (location.pathname !== "/watch" && location.pathname !== "/playlist")
+    return;
   return id(new URLSearchParams(location.search).get("list"));
 }
 
@@ -219,23 +221,32 @@ function watchList(): string | undefined {
   return undefined;
 }
 
+function documentRoot(): Element | null {
+  return document.documentElement;
+}
+
 function playbackVideo(player: unknown): string | null | undefined {
   const playing = id(read(invoke(player, "getVideoData"), "video_id"));
   const direct =
-    document.documentElement?.hasAttribute(blocked) && !watchList()
+    documentRoot()?.hasAttribute(blocked) === true && watchList() === undefined
       ? watchId()
       : undefined;
-  if (!direct) return playing;
-  if (playing && playing !== direct) return null;
+  if (direct === undefined) return playing;
+  if (playing !== undefined && playing !== direct) return null;
   const response = id(
     read(invoke(player, "getPlayerResponse"), "videoDetails", "videoId"),
   );
-  return response && response !== direct ? null : direct;
+  return response !== undefined && response !== direct ? null : direct;
 }
 
 function matchesListlessStart(request: Pending): boolean {
   const list = request.list;
-  if (!list || watchId() !== request.id || watchList()) return false;
+  if (
+    list === undefined ||
+    watchId() !== request.id ||
+    watchList() !== undefined
+  )
+    return false;
   const from = new URL(request.initialUrl);
   const fromList = from.searchParams.get("list");
   return (
@@ -252,7 +263,7 @@ function matchesWatch(request: Pending): boolean {
   return (
     location.href === request.initialUrl ||
     (video === undefined
-      ? !list || list === request.list
+      ? list === undefined || list === request.list
       : list === request.list &&
         (video === request.origin?.id || video === request.id))
   );
@@ -281,13 +292,20 @@ function skipDirection(
 
 export function music(): void {
   const syncLibrary = musicLibrary();
-  const syncLyrics = musicLyrics((video) => {
-    const player = video.closest("#movie_player");
-    const playing = id(read(invoke(player, "getVideoData"), "video_id"));
-    const route = watchId();
-    if (route && playing && route !== playing) return;
-    return route ?? playing;
-  }, () => id(invoke(read(unsafeWindow, "ytcfg"), "get", "INNERTUBE_CLIENT_VERSION")));
+  const syncLyrics = musicLyrics(
+    (video) => {
+      const player = video.closest("#movie_player");
+      const playing = id(read(invoke(player, "getVideoData"), "video_id"));
+      const route = watchId();
+      if (route !== undefined && playing !== undefined && route !== playing)
+        return;
+      return route ?? playing;
+    },
+    () =>
+      id(
+        invoke(read(unsafeWindow, "ytcfg"), "get", "INNERTUBE_CLIENT_VERSION"),
+      ),
+  );
   let app: Element | null = null;
   let appLifetime: AbortController | undefined;
   let queue: object | undefined;
@@ -310,12 +328,12 @@ export function music(): void {
     :root[${blocked}] ytmusic-player-bar .thumbnail-image-wrapper{visibility:hidden!important}`);
 
   function block(value: boolean): void {
-    document.documentElement?.toggleAttribute(blocked, value);
+    documentRoot()?.toggleAttribute(blocked, value);
   }
 
   function stillActive(owner: object, player: object): boolean {
     return (
-      !!app?.isConnected &&
+      app?.isConnected === true &&
       queue === owner &&
       currentPlayer === player &&
       read(app, "queue") === owner &&
@@ -324,7 +342,7 @@ export function music(): void {
   }
 
   function stopPending(): void {
-    if (pending?.refill) clearTimeout(pending.refill.timeout);
+    if (pending?.refill !== undefined) clearTimeout(pending.refill.timeout);
     pending = undefined;
   }
 
@@ -336,16 +354,21 @@ export function music(): void {
 
   function restorePlayback(): void {
     if (
-      !document.documentElement?.hasAttribute(blocked) ||
-      !queue ||
-      !currentPlayer ||
+      documentRoot()?.hasAttribute(blocked) !== true ||
+      queue === undefined ||
+      currentPlayer === undefined ||
       !stillActive(queue, currentPlayer)
     )
       return;
     const watching = watchId();
     const playing = id(read(invoke(currentPlayer, "getVideoData"), "video_id"));
-    if (!playing || (watching && watching !== playing)) return;
-    const confirmed = confirmedTracks.get(playing) ?? playerTrack(currentPlayer, playing);
+    if (
+      playing === undefined ||
+      (watching !== undefined && watching !== playing)
+    )
+      return;
+    const confirmed =
+      confirmedTracks.get(playing) ?? playerTrack(currentPlayer, playing);
     if (confirmed ?? previous?.id === playing) block(false);
   }
 
@@ -360,12 +383,19 @@ export function music(): void {
     const initialUrl = location.href;
     let pausedPrevious = false;
     let committedList: string | undefined;
-    const retry = () => resume(false);
+    const retry = () => {
+      resume(false);
+    };
     function pauseDisplacedSong(): void {
-      if (pausedPrevious || requestedList || watchList() || watchId() !== target)
+      if (
+        pausedPrevious ||
+        requestedList !== undefined ||
+        watchList() !== undefined ||
+        watchId() !== target
+      )
         return;
       const playing = id(read(invoke(player, "getVideoData"), "video_id"));
-      if (!playing || playing === target) return;
+      if (playing === undefined || playing === target) return;
       pausedPrevious = true;
       invoke(player, "pauseVideo");
     }
@@ -378,11 +408,15 @@ export function music(): void {
       const routeList = watchList();
       const onTarget =
         watchId() === target &&
-        (committedList
+        (committedList !== undefined
           ? routeList === committedList
-          : !requestedList || !routeList || routeList === requestedList);
+          : requestedList === undefined ||
+            routeList === undefined ||
+            routeList === requestedList);
       const opening =
-        location.pathname === "/playlist" && !!list && currentList() === list;
+        location.pathname === "/playlist" &&
+        list !== undefined &&
+        currentList() === list;
       if (
         !stillActive(owner, player) ||
         (!onTarget &&
@@ -401,9 +435,11 @@ export function music(): void {
         const expectedList = requestedList ?? routeList;
         if (
           track?.id === target &&
-          (!expectedList ||
+          (expectedList === undefined ||
             rowList === expectedList ||
-            (!rowList && routeList === expectedList && list === expectedList)) &&
+            (rowList === undefined &&
+              routeList === expectedList &&
+              list === expectedList)) &&
           (expired ||
             track.allowed !== undefined ||
             confirmedTracks.has(target) ||
@@ -416,10 +452,12 @@ export function music(): void {
       }
       if (expired) discard();
     }
-    const timeout = setTimeout(() => resume(true), queueTimeout);
-    const unsubscribe = invoke(read(owner, "store"), "subscribe", () =>
-      queueMicrotask(retry),
-    );
+    const timeout = setTimeout(() => {
+      resume(true);
+    }, queueTimeout);
+    const unsubscribe = invoke(read(owner, "store"), "subscribe", () => {
+      queueMicrotask(retry);
+    });
     deferredLoad = {
       retry,
       cancel() {
@@ -435,7 +473,7 @@ export function music(): void {
   }
 
   function isDirectWatch(target: string): boolean {
-    return watchId() === target && !watchList();
+    return watchId() === target && watchList() === undefined;
   }
 
   function stopDirectClip(player: object): void {
@@ -454,15 +492,15 @@ export function music(): void {
     const current = currentIndex(owner);
     const song = request.origin?.id;
     const recover =
-      request.recoverClip &&
-      song &&
+      request.recoverClip === true &&
+      song !== undefined &&
       read(invoke(player, "getVideoData"), "video_id") !== song;
     if (fetchAt === undefined && current === origin && !recover) return true;
     const dispatch = read(store, "dispatch");
     const guards = patched.get(player);
     if (
       typeof dispatch !== "function" ||
-      !guards?.has("loadVideoByPlayerVars") ||
+      guards?.has("loadVideoByPlayerVars") !== true ||
       playbackMethods.some((name) => {
         const method = read(player, name);
         return (
@@ -479,13 +517,14 @@ export function music(): void {
       try {
         if (fetchAt !== undefined) {
           if (current === fetchAt) select(origin);
-          if (!read(owner, "pendingFetchItemsRequest")) select(fetchAt);
+          if (!Boolean(read(owner, "pendingFetchItemsRequest")))
+            select(fetchAt);
         } else if (recover && current === origin) {
           select(request.index);
         }
       } finally {
         if (stillActive(owner, player) && currentIndex(owner) !== origin) {
-          if (recover && song) mediaRestore = { request, song };
+          if (recover) mediaRestore = { request, song };
           select(origin);
         }
       }
@@ -501,18 +540,20 @@ export function music(): void {
   function finishQueueBoundary(request: Pending, rows: unknown[]): void {
     const { queue: owner, origin, list } = request;
     if (
-      !origin ||
+      origin === undefined ||
       !matchesWatch(request) ||
       Math.sign(request.index - origin.index) !== request.step ||
       queueTrack(rows[origin.index])?.id !== origin.id
     ) {
-      if (request.refill) stopPending();
+      if (request.refill !== undefined) stopPending();
       return;
     }
     const store = read(owner, "store");
     const token = id(read(owner, "continuation"));
     const finished =
-      completed && completed.list === list && completed.origin === origin.id
+      completed !== undefined &&
+      completed.list === list &&
+      completed.origin === origin.id
         ? completed
         : undefined;
     const shouldFetch =
@@ -520,9 +561,9 @@ export function music(): void {
       list !== undefined &&
       infiniteQueue(store) &&
       token !== undefined &&
-      !finished?.tokens.has(token) &&
-      !request.refill?.tokens.has(token) &&
-      !read(owner, "pendingFetchItemsRequest");
+      finished?.tokens.has(token) !== true &&
+      request.refill?.tokens.has(token) !== true &&
+      !Boolean(read(owner, "pendingFetchItemsRequest"));
     if (
       !preserveSelection(
         request,
@@ -549,11 +590,15 @@ export function music(): void {
     });
     if (refill.request === native) return;
     refill.request = native;
-    if (token) refill.tokens.add(token);
+    if (token !== undefined) refill.tokens.add(token);
     void Promise.resolve(native)
       .then(() => {
         if (pending !== request || refill.request !== native) return;
-        if (token && list && matchesWatch(request)) {
+        if (
+          token !== undefined &&
+          list !== undefined &&
+          matchesWatch(request)
+        ) {
           if (completed?.list !== list || completed.origin !== origin.id)
             completed = { list, origin: origin.id, tokens: new Set() };
           completed.tokens.add(token);
@@ -575,7 +620,7 @@ export function music(): void {
     const listlessStart = matchesListlessStart(request);
     if (
       !listlessStart &&
-      (!request.list || location.href !== request.initialUrl) &&
+      (request.list === undefined || location.href !== request.initialUrl) &&
       isDirectWatch(request.id)
     ) {
       stopDirectClip(request.player);
@@ -588,10 +633,10 @@ export function music(): void {
     const rows = items(owner);
     const current = currentIndex(owner);
     const selected = queueTrack(rows[current])?.id;
-    const origin = request.refill ? request.origin : undefined;
+    const origin = request.refill !== undefined ? request.origin : undefined;
     const atOrigin = current === origin?.index && selected === origin.id;
     const atRejected = current === request.index && selected === request.id;
-    if (request.refill && !atOrigin && !atRejected) {
+    if (request.refill !== undefined && !atOrigin && !atRejected) {
       stopPending();
       return;
     }
@@ -604,16 +649,20 @@ export function music(): void {
           ? request.index
           : rows.findIndex((item) => queueTrack(item)?.id === request.id);
     if (rejected < 0) {
-      if (request.refill) stopPending();
+      if (request.refill !== undefined) stopPending();
       return;
     }
     const rejectedList = queueList(rows[rejected]);
-    if (request.list && rejectedList && request.list !== rejectedList) {
+    if (
+      request.list !== undefined &&
+      rejectedList !== undefined &&
+      request.list !== rejectedList
+    ) {
       stopPending();
       return;
     }
     const repeat = repeatAll();
-    if (!request.refill && rejected !== request.index) {
+    if (request.refill === undefined && rejected !== request.index) {
       request.index = rejected;
       request.step = skipDirection(
         request.origin?.index,
@@ -631,8 +680,10 @@ export function music(): void {
       const candidate = queueTrack(item);
       const candidateList = queueList(item);
       if (
-        !candidate ||
-        (request.list && candidateList && request.list !== candidateList) ||
+        candidate === undefined ||
+        (request.list !== undefined &&
+          candidateList !== undefined &&
+          request.list !== candidateList) ||
         !(
           confirmedTracks.get(candidate.id) ??
           allowsQueueTrack(
@@ -669,9 +720,11 @@ export function music(): void {
       if (queueTrack(row)?.id !== target) return false;
       const list = queueList(row);
       return (
-        !requestList ||
+        requestList === undefined ||
         requestList === list ||
-        (!list && watchId() === target && watchList() === requestList)
+        (list === undefined &&
+          watchId() === target &&
+          watchList() === requestList)
       );
     };
     const next = matchesTarget(rows[current])
@@ -687,24 +740,39 @@ export function music(): void {
       list: routeList,
       previous,
       confirmed: confirmed ?? confirmedTracks.get(target),
-      direct: !requestList && isDirectWatch(target),
-      canReplay: !!load?.replay,
+      direct: requestList === undefined && isDirectWatch(target),
+      canReplay: load?.replay !== undefined,
     });
     return {
-      owner, player, target, method, load, verified, confirmed,
-      rows, current, selected, next, routeList, requestList, action,
+      owner,
+      player,
+      target,
+      method,
+      load,
+      verified,
+      confirmed,
+      rows,
+      current,
+      selected,
+      next,
+      routeList,
+      requestList,
+      action,
       forward: action === "play" || action === "prepare",
-    };
+    } as const;
   }
 
   type PlaybackPlan = ReturnType<typeof planPlayback>;
 
-  function recordTrackType(target: string, confirmed: boolean | undefined): void {
+  function recordTrackType(
+    target: string,
+    confirmed: boolean | undefined,
+  ): void {
     if (confirmed !== undefined && confirmedTracks.get(target) !== confirmed) {
       confirmedTracks.set(target, confirmed);
       const root = app;
       queueMicrotask(() => {
-        if (root?.isConnected && root === app)
+        if (root?.isConnected === true && root === app)
           root.querySelectorAll(musicRows).forEach(update);
       });
     }
@@ -724,9 +792,15 @@ export function music(): void {
         stopDirectClip(player);
         return;
       case "defer":
-        if (load?.replay) deferLoad(owner, player, target, load.list, load.replay);
+        if (load?.replay !== undefined)
+          deferLoad(owner, player, target, load.list, load.replay);
         stopPending();
-        if (!previous || previous.id === target || watchId() === target) block(true);
+        if (
+          previous === undefined ||
+          previous.id === target ||
+          watchId() === target
+        )
+          block(true);
         return;
       case "skip":
         skipClip(plan);
@@ -751,38 +825,57 @@ export function music(): void {
       id: target,
       index: next,
       item: rows[next],
-      ...(routeList ? { list: routeList } : {}),
+      ...(routeList !== undefined ? { list: routeList } : {}),
     };
   }
 
   function skipClip(plan: PlaybackPlan): void {
-    const { owner, player, target, method, rows, selected, next, routeList,
-      requestList, verified, confirmed } = plan;
+    const {
+      owner,
+      player,
+      target,
+      method,
+      rows,
+      selected,
+      next,
+      routeList,
+      requestList,
+      verified,
+      confirmed,
+    } = plan;
     if (confirmedTracks.get(target) === false && previous?.id === target) {
       previous =
-        prior && confirmedTracks.get(prior.id) !== false ? prior : undefined;
+        prior !== undefined && confirmedTracks.get(prior.id) !== false
+          ? prior
+          : undefined;
       prior = undefined;
     }
     const list = routeList ?? previous?.list;
-    const retained = previous ? rows.indexOf(previous.item) : -1;
+    const retained = previous !== undefined ? rows.indexOf(previous.item) : -1;
     if (
-      previous &&
-      list &&
+      previous !== undefined &&
+      list !== undefined &&
       previous.list !== list &&
-      (previous.list || retained < 0)
+      (previous.list !== undefined || retained < 0)
     ) {
       previous = undefined;
       prior = undefined;
     }
-    if (!previous || previous.id === target) block(true);
+    if (previous === undefined || previous.id === target) block(true);
     const old =
-      previous &&
-      (retained >= 0
-        ? retained
-        : queueTrack(rows[previous.index])?.id === previous.id
-          ? previous.index
-          : -1);
-    if (previous && old !== undefined && old >= 0 && old !== previous.index)
+      previous === undefined
+        ? undefined
+        : retained >= 0
+          ? retained
+          : queueTrack(rows[previous.index])?.id === previous.id
+            ? previous.index
+            : -1;
+    if (
+      previous !== undefined &&
+      old !== undefined &&
+      old >= 0 &&
+      old !== previous.index
+    )
       previous = { ...previous, index: old };
     if (next < 0) {
       stopPending();
@@ -793,7 +886,7 @@ export function music(): void {
       verified === false || (confirmed === false && method === "playVideo");
     const active = pending;
     if (
-      active?.refill &&
+      active?.refill !== undefined &&
       active.queue === owner &&
       active.player === player &&
       active.id === target &&
@@ -803,7 +896,9 @@ export function music(): void {
       active.origin === previous
     ) {
       if (recoverClip) active.recoverClip = true;
-      queueMicrotask(() => advance(active));
+      queueMicrotask(() => {
+        advance(active);
+      });
       return;
     }
     stopPending();
@@ -812,34 +907,36 @@ export function music(): void {
       player,
       id: target,
       index: next,
-      ...(selected ? { previous: selected.id } : {}),
-      ...(previous ? { origin: previous } : {}),
-      ...(list ? { list } : {}),
-      ...(requestList ? { requestedList: requestList } : {}),
+      ...(selected !== undefined ? { previous: selected.id } : {}),
+      ...(previous !== undefined ? { origin: previous } : {}),
+      ...(list !== undefined ? { list } : {}),
+      ...(requestList !== undefined ? { requestedList: requestList } : {}),
       initialUrl: location.href,
       ...(recoverClip ? { recoverClip: true } : {}),
       step,
     };
     pending = request;
-    queueMicrotask(() => advance(request));
+    queueMicrotask(() => {
+      advance(request);
+    });
   }
 
   function guard(owner: object, player: object): void {
     let methods = patched.get(player);
-    if (!methods) {
+    if (methods === undefined) {
       methods = new Map();
       patched.set(player, methods);
     }
     for (const name of playbackMethods) {
       const descriptor = ownProperty(player, name);
       const last = methods.get(name);
-      if (last?.get && descriptor?.get === last.get) {
+      if (last?.get !== undefined && descriptor?.get === last.get) {
         last.owner = owner;
         continue;
       }
-      if (descriptor && !descriptor.writable) continue;
+      if (descriptor !== undefined && descriptor.writable !== true) continue;
       const current = read(player, name);
-      if (last && last.wrapper === current) {
+      if (last !== undefined && last.wrapper === current) {
         last.owner = owner;
         continue;
       }
@@ -865,7 +962,7 @@ export function music(): void {
                 const restore = mediaRestore;
                 if (
                   name !== "loadVideoByPlayerVars" ||
-                  !restore ||
+                  restore === undefined ||
                   target !== restore.song
                 )
                   return;
@@ -878,10 +975,13 @@ export function music(): void {
               let load: Load | undefined;
               if (name === "loadVideoByPlayerVars") {
                 stopDeferredLoad();
-                if (target) {
+                if (target !== undefined) {
                   const suppliedList = playlistArgument(args[0]);
-                  const list = suppliedList ??
-                    (location.pathname === "/playlist" ? currentList() : undefined);
+                  const list =
+                    suppliedList ??
+                    (location.pathname === "/playlist"
+                      ? currentList()
+                      : undefined);
                   const replay = () => {
                     if (
                       videoArgument(args[0]) !== target ||
@@ -891,17 +991,34 @@ export function music(): void {
                     guard(owner, player);
                     const current = patched.get(player)?.get(name);
                     const original = current?.original;
-                    if (typeof original !== "function" || read(player, name) !== current?.wrapper)
+                    if (
+                      typeof original !== "function" ||
+                      read(player, name) !== current?.wrapper
+                    )
                       return;
-                    const retry = planPlayback(owner, player, target, name, undefined, { list });
+                    const retry = planPlayback(
+                      owner,
+                      player,
+                      target,
+                      name,
+                      undefined,
+                      { list },
+                    );
                     applyPlayback(retry);
                     if (retry.forward) Reflect.apply(original, receiver, args);
                   };
                   load = { list, replay };
                 }
               }
-              if (target) {
-                const plan = planPlayback(owner, player, target, name, undefined, load);
+              if (target !== undefined) {
+                const plan = planPlayback(
+                  owner,
+                  player,
+                  target,
+                  name,
+                  undefined,
+                  load,
+                );
                 applyPlayback(plan);
                 if (!plan.forward) return;
               }
@@ -931,14 +1048,15 @@ export function music(): void {
   function watchPlayer(owner: object): void {
     const property = ownProperty(owner, "playerApi");
     const installed = watchedPlayers.get(owner);
-    if (installed && property?.get === installed) return;
+    if (installed !== undefined && property?.get === installed) return;
     let value = read(owner, "playerApi");
     const get = () => value;
     if (
       observeAssignment(owner, "playerApi", property, get, (replacement) => {
         if (replacement === value) return;
         value = replacement;
-        if (app?.isConnected && read(app, "queue") === owner) updateQueue();
+        if (app?.isConnected === true && read(app, "queue") === owner)
+          updateQueue();
       })
     )
       watchedPlayers.set(owner, get);
@@ -947,7 +1065,7 @@ export function music(): void {
   function updateQueue(): void {
     const value = read(app, "queue");
     const owner = object(value) ? value : undefined;
-    if (owner) watchPlayer(owner);
+    if (owner !== undefined) watchPlayer(owner);
     const playerValue = read(owner, "playerApi");
     const player = object(playerValue) ? playerValue : undefined;
     if (queue !== owner || currentPlayer !== player) {
@@ -959,7 +1077,7 @@ export function music(): void {
       stopPending();
       stopDeferredLoad();
     }
-    if (owner && player) guard(owner, player);
+    if (owner !== undefined && player !== undefined) guard(owner, player);
     deferredLoad?.retry();
     restorePlayback();
   }
@@ -969,7 +1087,7 @@ export function music(): void {
     row.toggleAttribute(
       filtered,
       candidate !== undefined &&
-        !(confirmedTracks.get(candidate.id) ?? candidate.allowed),
+        (confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true,
     );
   }
 
@@ -980,7 +1098,7 @@ export function music(): void {
   }
 
   const observer = new MutationObserver((records) => {
-    if (!app?.isConnected) return;
+    if (app?.isConnected !== true) return;
     updateQueue();
     syncLyrics(app);
     if (records.some(libraryMutation)) syncLibrary(app);
@@ -992,7 +1110,7 @@ export function music(): void {
           ? record.target
           : record.target.parentElement;
       const row = element?.closest(musicRows);
-      if (row) changed.add(row);
+      if (row != null) changed.add(row);
       queueChanged ||= Boolean(element?.closest(queueSelector));
       for (const node of record.addedNodes) {
         collect(node, changed);
@@ -1003,10 +1121,10 @@ export function music(): void {
       }
     }
     for (const row of changed) update(row);
-    if (pending && queueChanged) advance(pending);
+    if (pending !== undefined && queueChanged) advance(pending);
   });
   const lifecycle = new MutationObserver(() => {
-    if (!app?.isConnected) attach();
+    if (app?.isConnected !== true) attach();
     else observeAppTree(lifecycle, app);
   });
 
@@ -1023,15 +1141,15 @@ export function music(): void {
     observeAppTree(lifecycle, app);
     updateQueue();
     syncLyrics(app);
-    if (!app) {
+    if (app === null) {
       syncLibrary(null);
       return;
     }
-    if (!appLifetime) {
+    if (appLifetime === undefined) {
       appLifetime = new AbortController();
       navigation(() => {
         if (
-          pending &&
+          pending !== undefined &&
           !matchesWatch(pending) &&
           !matchesListlessStart(pending)
         ) {
@@ -1059,7 +1177,7 @@ export function music(): void {
       const video = event.target;
       if (!(video instanceof HTMLVideoElement)) return;
       const player = video.closest("#movie_player");
-      if (!player || player.classList.contains("ad-showing")) return;
+      if (player === null || player.classList.contains("ad-showing")) return;
       updateQueue();
       const playing = playbackVideo(player);
       if (playing === null) {
@@ -1067,12 +1185,19 @@ export function music(): void {
         return;
       }
       const target = playing ?? watchId();
-      if (!target) return;
+      if (target === undefined) return;
       const verified = playerTrack(player, target);
-      const plan = queue
-        ? planPlayback(queue, currentPlayer ?? player, target, "playVideo", verified)
-        : undefined;
-      if (plan) applyPlayback(plan);
+      const plan =
+        queue !== undefined
+          ? planPlayback(
+              queue,
+              currentPlayer ?? player,
+              target,
+              "playVideo",
+              verified,
+            )
+          : undefined;
+      if (plan !== undefined) applyPlayback(plan);
       const allowed = plan?.forward ?? verified ?? false;
       block(!allowed);
       if (!allowed) video.pause();

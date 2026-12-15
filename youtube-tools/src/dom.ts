@@ -18,34 +18,40 @@ export function observeAppTree(
   root: Element | null,
 ): void {
   observer.disconnect();
-  if (!root?.parentNode)
+  if (root?.parentNode == null)
     observer.observe(document, { childList: true, subtree: true });
-  for (let parent = root?.parentNode; parent; parent = parent.parentNode)
+  for (
+    let parent = root?.parentNode;
+    parent != null;
+    parent = parent.parentNode
+  )
     observer.observe(parent, { childList: true });
 }
 
 function syncApp(): void {
-  const next = root?.isConnected ? root : document.querySelector(selector);
+  const next =
+    root?.isConnected === true ? root : document.querySelector(selector);
   if (root === next) {
-    if (root && observer) observeAppTree(observer, root);
+    if (root !== null && observer !== undefined) observeAppTree(observer, root);
     return;
   }
   lifetime?.abort();
   root = next;
-  lifetime = next ? new AbortController() : undefined;
-  if (observer) observeAppTree(observer, root);
-  if (next && lifetime) for (const run of consumers) run(next, lifetime.signal);
+  lifetime = next !== null ? new AbortController() : undefined;
+  if (observer !== undefined) observeAppTree(observer, root);
+  if (next !== null && lifetime !== undefined)
+    for (const run of consumers) run(next, lifetime.signal);
 }
 
 export function app(run: AppConsumer): void {
-  if (!observer) {
+  if (observer === undefined) {
     observer = new MutationObserver(syncApp);
     root = document.querySelector(selector);
-    if (root) lifetime = new AbortController();
+    if (root !== null) lifetime = new AbortController();
     observeAppTree(observer, root);
   }
   consumers.add(run);
-  if (root && lifetime) run(root, lifetime.signal);
+  if (root !== null && lifetime !== undefined) run(root, lifetime.signal);
 }
 
 export function navigation(run: () => void, signal: AbortSignal): void {

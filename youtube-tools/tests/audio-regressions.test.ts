@@ -34,7 +34,7 @@ function install(
       unsafeWindow,
       location: { hostname, pathname: "/watch", search: "" },
       document: { readyState: "loading", addEventListener() {} },
-      ...(setImplementation && { Set: setImplementation }),
+      ...(setImplementation !== undefined && { Set: setImplementation }),
       GM_addStyle() {},
       GM_getValue: (key: string) => key === "audioOnly" && audioOnly,
       GM_addValueChangeListener: (
@@ -47,7 +47,7 @@ function install(
   unsafeWindow.yt = { player: { Application: application } };
   return () => {
     const listener = listeners.get("audioOnly");
-    assert.ok(listener);
+    assert.ok(listener !== undefined);
     listener("audioOnly", true, false);
   };
 }
@@ -69,7 +69,7 @@ for (const placement of ["own", "inherited"] as const) {
     };
     const application: unknown =
       placement === "own" ? accessor : Object.create(accessor);
-    assert.ok(application && typeof application === "object");
+    assert.ok(application !== null && typeof application === "object");
     install(application, false);
     const replacement = () => "replacement";
     assert.equal(Reflect.set(application, "create", replacement), true);
@@ -86,7 +86,7 @@ void test("an inherited read-only native factory stays protected", () => {
   const original = () => "original";
   const prototype = Object.defineProperty({}, "create", { value: original });
   const application: unknown = Object.create(prototype);
-  assert.ok(application && typeof application === "object");
+  assert.ok(application !== null && typeof application === "object");
   install(application, false);
   assert.equal(
     Reflect.set(application, "create", () => "replacement"),
@@ -100,7 +100,7 @@ void test("assigning a factory on a derived application leaves the base factory 
   const application = { create: () => "base" };
   install(application, false);
   const derived: unknown = Object.create(application);
-  assert.ok(derived && typeof derived === "object");
+  assert.ok(derived !== null && typeof derived === "object");
   const replacement = () => "derived";
   assert.equal(Reflect.set(derived, "create", replacement), true);
   assert.equal(Object.hasOwn(derived, "create"), true);
@@ -124,7 +124,7 @@ void test("returning the same player hooks a transport method redefined by YouTu
   application.create().loadVideoByPlayerVars({ videoId });
   assert.deepEqual(
     received.map((entry): unknown =>
-      entry && typeof entry === "object"
+      entry !== null && typeof entry === "object"
         ? Reflect.get(entry, "audio_only")
         : undefined,
     ),
@@ -497,7 +497,7 @@ void test("a long-lived player can restore video from older preloads with bounde
   );
   assert.ok(
     peakEntries <= entryLimit,
-    `Retained ${peakEntries} preload IDs, expected at most ${entryLimit}`,
+    `Retained ${String(peakEntries)} preload IDs, expected at most ${String(entryLimit)}`,
   );
 });
 
@@ -581,7 +581,10 @@ void test("an opaque native ID preserves an explicit audio preload for a tracked
   const descriptor = Object.getOwnPropertyDescriptor(args, "video_id");
   assert.equal(player.preloadVideoByPlayerVars(args), true);
   assert.equal(reads, 1);
-  assert.deepEqual(Object.getOwnPropertyDescriptor(args, "video_id"), descriptor);
+  assert.deepEqual(
+    Object.getOwnPropertyDescriptor(args, "video_id"),
+    descriptor,
+  );
   assert.equal(player.loadVideoByPlayerVars({ video_id: videoId }), undefined);
 });
 
@@ -647,7 +650,7 @@ void test("saturating forced preload tracking preserves an unrelated native audi
   application.create();
   player.preloadVideoByPlayerVars({ video_id: videoId, audio_only: true });
   for (let index = 0; index < 512; index++)
-    player.preloadVideoByPlayerVars({ video_id: `forced-${index}` });
+    player.preloadVideoByPlayerVars({ video_id: `forced-${String(index)}` });
   disableAudio();
   player.preloadVideoByPlayerVars({ video_id: "native-default" });
   assert.equal(player.loadVideoByPlayerVars({ video_id: "forced-511" }), false);
@@ -670,7 +673,7 @@ for (const accessor of ["audio_only", "video_id"] as const) {
     const disableAudio = install(application);
     application.create();
     for (let index = 0; index < 512; index++)
-      player.preloadVideoByPlayerVars({ video_id: `forced-${index}` });
+      player.preloadVideoByPlayerVars({ video_id: `forced-${String(index)}` });
     const native = { video_id: videoId, audio_only: true };
     Object.defineProperty(native, accessor, {
       get: () => (accessor === "audio_only" ? true : videoId),
@@ -679,7 +682,10 @@ for (const accessor of ["audio_only", "video_id"] as const) {
     disableAudio();
     assert.equal(player.loadVideoByPlayerVars({ video_id: videoId }), true);
     assert.equal(player.loadVideoByPlayerVars({ video_id: "forced-0" }), false);
-    assert.equal(player.loadVideoByPlayerVars({ video_id: "forced-511" }), false);
+    assert.equal(
+      player.loadVideoByPlayerVars({ video_id: "forced-511" }),
+      false,
+    );
   });
 }
 
@@ -718,7 +724,7 @@ void test("bounded preload recovery preserves an explicit audio choice in a nati
   const disableAudio = install(application);
   application.create();
   for (let index = 0; index < 300; index++)
-    player.preloadVideoByPlayerVars({ video_id: `preloaded-${index}` });
+    player.preloadVideoByPlayerVars({ video_id: `preloaded-${String(index)}` });
   disableAudio();
   const native = { video_id: "different-native-video", audio_only: true };
   assert.equal(player.loadVideoByPlayerVars(native), native);

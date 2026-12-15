@@ -23,8 +23,8 @@ function item(
 ) {
   const watchEndpoint = {
     videoId,
-    ...(playlistId ? { playlistId } : {}),
-    ...(kind
+    ...(playlistId !== undefined && playlistId !== "" ? { playlistId } : {}),
+    ...(kind !== undefined && kind !== ""
       ? {
           watchEndpointMusicSupportedConfigs: {
             watchEndpointMusicConfig: { musicVideoType: kind },
@@ -829,7 +829,7 @@ function recommendations(
   infinite = true,
 ) {
   const videos = Array.from({ length: 8 }, (_, i) =>
-    item(i === 0 ? clipId : `clip-${i}`, clip),
+    item(i === 0 ? clipId : `clip-${String(i)}`, clip),
   );
   const rows = [item(songId, song, false, "RDTM-recommendations"), ...videos];
   const app = application(rows);
@@ -847,7 +847,7 @@ function recommendations(
       dispatch({ type, payload }: { type: string; payload: number }) {
         assert.equal(type, "SET_INDEX");
         const id = rows[payload]?.playlistPanelVideoRenderer.videoId;
-        assert.ok(id);
+        assert.ok(id !== undefined && id !== "");
         app.select(payload);
         if (payload + 5 >= rows.length) fetchMore();
         app.playerApi.loadVideoByPlayerVars({ video_id: id });
@@ -859,7 +859,12 @@ function recommendations(
   let fail: (() => void) | undefined;
   function fetchMore(): void {
     const token = queue.continuation;
-    if (!token || queue.pendingFetchItemsRequest) return;
+    if (
+      token === undefined ||
+      token === "" ||
+      queue.pendingFetchItemsRequest !== null
+    )
+      return;
     requests.push(token);
     queue.pendingFetchItemsRequest = new Promise<void>((resolve, reject) => {
       finish = (additions, next) => {
@@ -884,11 +889,11 @@ function recommendations(
       app.playerApi.loadVideoByPlayerVars({ video_id: clipId });
     },
     finish(additions: QueueRow[], next?: string) {
-      assert.ok(finish, "no native continuation started");
+      assert.ok(finish !== undefined, "no native continuation started");
       finish(additions, next);
     },
     fail() {
-      assert.ok(fail, "no native continuation started");
+      assert.ok(fail !== undefined, "no native continuation started");
       fail();
     },
   };
@@ -1509,7 +1514,11 @@ void test("Play on an opened direct clip cannot resume the previous song", () =>
   assert.equal(page.blocked(), true);
 });
 
-for (const source of ["native video", "player response", "DOM event"] as const) {
+for (const source of [
+  "native video",
+  "player response",
+  "DOM event",
+] as const) {
   void test(`a direct song cannot unblock stale clip media identified by ${source}`, () => {
     const response =
       source === "player response"
@@ -1530,7 +1539,7 @@ for (const source of ["native video", "player response", "DOM event"] as const) 
     assert.equal(page.blocked(), true);
 
     app.setLoaded(songId);
-    if (response)
+    if (response !== undefined)
       response.videoDetails = { videoId: songId, musicVideoType: song };
     app.playerApi.playVideo();
     assert.deepEqual(app.calls, ["play"]);

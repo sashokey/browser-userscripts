@@ -39,7 +39,8 @@ export function appTag(host: Host): string {
   return host === "m.youtube.com" ? "ytm-app" : "ytd-app";
 }
 
-const artifact = process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
+const artifact =
+  process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
 
 export async function withFixture(
   options: FixtureOptions,
@@ -87,6 +88,7 @@ export class Fixture {
     this.document = dom.window.document;
     this.storage = options.storage ?? preferences();
     const { window, document } = this;
+    const head = document.head;
     function rejectNetwork() {
       throw new Error("Unexpected network request in YouTube fixture");
     }
@@ -118,7 +120,9 @@ export class Fixture {
           this.storage.values.get(key) ?? fallback,
       },
       GM_setValue: {
-        value: (key: string, value: unknown) => this.change(key, value),
+        value: (key: string, value: unknown) => {
+          this.change(key, value);
+        },
       },
       GM_addValueChangeListener: {
         value: (key: string, listener: Listener) => {
@@ -134,7 +138,7 @@ export class Fixture {
         value: (css: string) => {
           const style = document.createElement("style");
           style.textContent = css;
-          document.head.append(style);
+          head.append(style);
           return style;
         },
       },
@@ -144,7 +148,7 @@ export class Fixture {
     });
     const style = document.createElement("style");
     style.textContent = "* { overflow-x: visible }";
-    document.head.prepend(style);
+    head.prepend(style);
     const geometry = this.geometry;
     window.Element.prototype.getBoundingClientRect = function (this: Element) {
       return (
@@ -175,7 +179,7 @@ export class Fixture {
     input?: Input,
   ): Promise<unknown> {
     const result: unknown = new Script(
-      `(${callback.toString()})(${JSON.stringify(input) ?? "undefined"})`,
+      `(${callback.toString()})(${JSON.stringify(input)})`,
     ).runInContext(this.dom.getInternalVMContext());
     return Promise.resolve(result).then((value) => structuredClone(value));
   }
@@ -218,7 +222,7 @@ export class Fixture {
   visible(selector: string): boolean {
     const element = this.document.querySelector(selector);
     return (
-      !!element &&
+      element !== null &&
       element.getClientRects().length > 0 &&
       this.window.getComputedStyle(element).visibility !== "hidden"
     );
@@ -226,7 +230,7 @@ export class Fixture {
 
   async until(predicate: () => unknown): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (predicate()) return;
+      if (Boolean(predicate())) return;
       await delay(15);
     }
     assert.fail(
@@ -236,7 +240,9 @@ export class Fixture {
 
   async settle(): Promise<void> {
     await new Promise<void>((resolve) =>
-      this.window.requestAnimationFrame(() => resolve()),
+      this.window.requestAnimationFrame(() => {
+        resolve();
+      }),
     );
   }
 }
@@ -261,7 +267,11 @@ export function rectangle(
 }
 
 function displayed(element: Element, window: JSDOM["window"]): boolean {
-  for (let node: Element | null = element; node; node = node.parentElement) {
+  for (
+    let node: Element | null = element;
+    node !== null;
+    node = node.parentElement
+  ) {
     if (
       node.hasAttribute("hidden") ||
       window.getComputedStyle(node).display === "none"

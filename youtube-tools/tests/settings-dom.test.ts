@@ -34,7 +34,7 @@ for (const host of hosts) {
   const path = host === "m.youtube.com" ? "/select_site" : "/";
 
   for (const locale of translations) {
-    void test(`${host} labels settings in ${locale.language || "the default language"}`, () =>
+    void test(`${host} labels settings in ${locale.language === "" ? "the default language" : locale.language}`, () =>
       withFixture(
         {
           host,
@@ -53,6 +53,35 @@ for (const host of hosts) {
       ));
   }
 
+  void test(`${host} distinguishes invalid, false and removed preferences`, () =>
+    withFixture(
+      {
+        host,
+        html,
+        path,
+        storage: preferences({ audioOnly: "true" }),
+        prepare: identifyKeyboard,
+      },
+      (fixture) => {
+        const audio = controls(fixture).find((control) =>
+          control.textContent.includes("Audio only"),
+        );
+        assert.ok(audio !== undefined);
+        assert.equal(audio.getAttribute("aria-checked"), "false");
+        assert.equal(fixture.storage.values.get("audioOnly"), "true");
+        for (const [value, expected] of [
+          [true, "true"],
+          ["false", "true"],
+          [false, "false"],
+          [true, "true"],
+          [undefined, "false"],
+        ] as const) {
+          fixture.change("audioOnly", value, true);
+          assert.equal(audio.getAttribute("aria-checked"), expected);
+        }
+      },
+    ));
+
   void test(`${host} persists independent settings and applies a remote change`, async () => {
     const storage = preferences();
     const options = { host, html, path, storage, prepare: identifyKeyboard };
@@ -63,7 +92,7 @@ for (const host of hosts) {
       const audio = controls(fixture).find((control) =>
         control.textContent.includes("Audio only"),
       );
-      assert.ok(watched && audio);
+      assert.ok(watched !== undefined && audio !== undefined);
       watched.click();
       assert.equal(watched.getAttribute("aria-checked"), "true");
       assert.equal(audio.getAttribute("aria-checked"), "false");

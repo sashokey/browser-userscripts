@@ -104,7 +104,10 @@ void test("falls back on missing or invalid line timings", async (context) => {
     timed([]),
     timed([{ ...first, lyricLine: " " }]),
     timed([
-      { ...first, cueRange: { ...first.cueRange, startTimeMilliseconds: "-1" } },
+      {
+        ...first,
+        cueRange: { ...first.cueRange, startTimeMilliseconds: "-1" },
+      },
     ]),
     timed([first, { lyricLine: "Untimed" }]),
     timed([last, first]),
@@ -173,7 +176,7 @@ void test("leaves native lyrics available after HTTP, JSON or transport errors",
   ];
   context.mock.method(globalThis, "fetch", () => {
     const response = failures.shift();
-    return response
+    return response != null
       ? Promise.resolve(response)
       : Promise.reject(new TypeError("offline"));
   });

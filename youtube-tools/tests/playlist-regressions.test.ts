@@ -178,7 +178,7 @@ void test("a derived controller keeps its own queued autoplay value", () => {
     polymerController: parent,
   });
   const receiver: unknown = Object.create(parent);
-  assert.ok(receiver && typeof receiver === "object");
+  assert.ok(receiver !== null && typeof receiver === "object");
   Reflect.set(receiver, "canAutoAdvance_", false);
   page.navigate(ordinary);
   assert.equal(parent.canAutoAdvance_, true);
@@ -296,7 +296,7 @@ void test("desktop honors a native false written through an inherited autoplay a
     },
   };
   const controller: unknown = Object.create(prototype);
-  assert.ok(controller && typeof controller === "object");
+  assert.ok(controller !== null && typeof controller === "object");
   const page = start("www.youtube.com", playlist, {
     polymerController: controller,
   });
@@ -307,7 +307,7 @@ void test("desktop honors a native false written through an inherited autoplay a
 });
 
 for (const initial of [true, false]) {
-  void test(`desktop restores readable TEST_ONLY autoplay state from ${initial}`, () => {
+  void test(`desktop restores readable TEST_ONLY autoplay state from ${String(initial)}`, () => {
     const writes: boolean[] = [];
     const manager = {
       canAutoAdvance_: initial,
@@ -365,7 +365,7 @@ for (const changesState of [false, true]) {
   void test(`desktop restores an inherited autoplay flag ${changesState ? "after a real native write" : "without creating a native write"}`, () => {
     const parent = { canAutoAdvance_: true };
     const controller: unknown = Object.create(parent);
-    assert.ok(controller && typeof controller === "object");
+    assert.ok(controller !== null && typeof controller === "object");
     const page = start("www.youtube.com", playlist, {
       polymerController: controller,
     });

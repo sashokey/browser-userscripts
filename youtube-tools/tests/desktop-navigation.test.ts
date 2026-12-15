@@ -83,7 +83,7 @@ void test("desktop compact guide uses the labels, links, and icons from You", ()
         [links[1], "Смотреть позже", "Смотреть\nпозже", watchLaterPath],
         [links[2], "История", "История", historyPath],
       ] as const) {
-        assert.ok(link);
+        assert.ok(link !== undefined);
         assert.equal(link.getAttribute("aria-label"), label);
         assert.equal(link.getAttribute("title"), label);
         assert.equal(link.querySelector(".title")?.textContent, caption);
@@ -125,7 +125,9 @@ void test("desktop shortcuts work before the guide loads and adopt its icons whe
         'ytd-mini-guide-renderer a[href="/playlist?list=WL"]',
       );
       assert.equal(later.getAttribute("aria-label"), "Смотреть позже");
-      assert.ok(later.querySelector("svg path")?.getAttribute("d"));
+      assert.ok(
+        (later.querySelector("svg path")?.getAttribute("d")?.length ?? 0) > 0,
+      );
       assert.equal(
         later.querySelector(".title")?.textContent,
         "Смотреть\nпозже",
@@ -171,7 +173,9 @@ void test("desktop Watch later fits two lines in the standard compact button hei
           `ytd-mini-guide-renderer a[href="${href}"]`,
         );
         const caption = link?.querySelector(".title");
-        assert.ok(link && caption && caption.textContent);
+        assert.ok(
+          link !== null && caption != null && caption.textContent.length > 0,
+        );
         const button = window.getComputedStyle(link);
         return (
           Number.parseFloat(button.paddingTop) +
@@ -190,13 +194,14 @@ void test("desktop Watch later fits two lines in the standard compact button hei
 void test("desktop shortcuts use the English labels before the full guide loads", () =>
   withFixture(
     { host: "www.youtube.com", html: `<ytd-app>${compactGuide}</ytd-app>` },
-    ({ document }) =>
+    ({ document }) => {
       assert.deepEqual(
         Array.from(document.querySelectorAll(compactLinks), (link) =>
           link.getAttribute("aria-label"),
         ),
         ["Главная", "Watch later", "History", "Вы"],
-      ),
+      );
+    },
   ));
 
 void test("desktop shortcuts survive guide reparenting without navigation", () =>
@@ -224,13 +229,14 @@ void test("the shortcuts leave mobile and YouTube Music navigation alone", async
   for (const host of ["m.youtube.com", "music.youtube.com"] as const) {
     await withFixture(
       { host, html: `<ytd-app>${compactGuide}${expandedGuide}</ytd-app>` },
-      ({ document }) =>
+      ({ document }) => {
         assert.deepEqual(
           Array.from(document.querySelectorAll(compactLinks), (link) =>
             link.getAttribute("href"),
           ),
           originalRoutes,
-        ),
+        );
+      },
     );
   }
 });

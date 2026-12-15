@@ -30,11 +30,11 @@ function inheritedProperty(
   return attempt(() => {
     for (
       let prototype = Reflect.getPrototypeOf(owner);
-      prototype;
+      prototype !== null;
       prototype = Reflect.getPrototypeOf(prototype)
     ) {
       const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
-      if (descriptor) return descriptor;
+      if (descriptor !== undefined) return descriptor;
     }
     return undefined;
   });
@@ -42,14 +42,15 @@ function inheritedProperty(
 
 function writeOwn(receiver: object, key: string, value: unknown): void {
   const own = Object.getOwnPropertyDescriptor(receiver, key);
-  if (!own)
+  if (own === undefined)
     Reflect.defineProperty(receiver, key, {
       value,
       configurable: true,
       enumerable: true,
       writable: true,
     });
-  else if (own.writable) Reflect.defineProperty(receiver, key, { value });
+  else if (own.writable === true)
+    Reflect.defineProperty(receiver, key, { value });
 }
 
 function seekingAudioEnd(media: HTMLVideoElement): boolean {
@@ -81,7 +82,7 @@ function recoverTerminalAudioSeek(): void {
       const media = event.target;
       if (!(media instanceof HTMLVideoElement)) return;
       const player = media.closest("#movie_player");
-      if (!player || player.querySelector("video") !== media) return;
+      if (player === null || player.querySelector("video") !== media) return;
       if (pending !== undefined) {
         window.clearTimeout(pending);
         pending = undefined;
@@ -126,19 +127,25 @@ function recoverTerminalAudioSeek(): void {
 }
 
 function preventAdvance(owner: unknown): Suppression | undefined {
-  if (!owner || typeof owner !== "object") return;
+  if (owner === null || typeof owner !== "object") return;
   const initial = read(owner, flag);
   if (typeof initial !== "boolean") return;
   const original = attempt(() => Object.getOwnPropertyDescriptor(owner, flag));
-  const inherited = original ? undefined : inheritedProperty(owner, flag);
-  if ((original?.configurable && original.writable) || inherited?.writable) {
+  const inherited =
+    original !== undefined ? undefined : inheritedProperty(owner, flag);
+  if (
+    (original?.configurable === true && original.writable === true) ||
+    inherited?.writable === true
+  ) {
     let value: unknown = initial;
     let written = false;
     const get = function (this: unknown): unknown {
       if (playlistWatch()) return false;
-      if (original || written) return value;
+      if (original !== undefined || written) return value;
       const prototype = Reflect.getPrototypeOf(owner);
-      return prototype ? Reflect.get(prototype, flag, this) : undefined;
+      return prototype !== null
+        ? Reflect.get(prototype, flag, this)
+        : undefined;
     };
     const installed = attempt(() =>
       Reflect.defineProperty(owner, flag, {
@@ -155,7 +162,7 @@ function preventAdvance(owner: unknown): Suppression | undefined {
         },
       }),
     );
-    if (installed) {
+    if (installed === true) {
       const maintain = () =>
         attempt(() => Object.getOwnPropertyDescriptor(owner, flag))?.get ===
         get;
@@ -163,7 +170,7 @@ function preventAdvance(owner: unknown): Suppression | undefined {
         maintain,
         restore() {
           if (!maintain()) return;
-          if (original)
+          if (original !== undefined)
             Reflect.defineProperty(owner, flag, { ...original, value });
           else if (written)
             Reflect.defineProperty(owner, flag, {
@@ -183,7 +190,7 @@ function preventAdvance(owner: unknown): Suppression | undefined {
   let observedSetter: ((this: unknown, next: unknown) => void) | undefined;
   function ownsSetter(): boolean {
     return (
-      !observedSetter ||
+      observedSetter === undefined ||
       attempt(() => Object.getOwnPropertyDescriptor(owner, flag))?.set ===
         observedSetter
     );
@@ -201,13 +208,15 @@ function preventAdvance(owner: unknown): Suppression | undefined {
     return read(owner, flag) !== true;
   };
   if (!maintain()) return;
-  const accessor = original
-    ? original.configurable
-      ? original
-      : undefined
-    : inherited;
-  const setter: unknown = accessor ? Reflect.get(accessor, "set") : undefined;
-  if (accessor && typeof setter === "function") {
+  const accessor =
+    original !== undefined
+      ? original.configurable === true
+        ? original
+        : undefined
+      : inherited;
+  const setter: unknown =
+    accessor !== undefined ? Reflect.get(accessor, "set") : undefined;
+  if (accessor !== undefined && typeof setter === "function") {
     const update = function (this: unknown, next: unknown): void {
       Reflect.apply(setter, this, [next]);
       if (this === owner && !writing && next === false) suppressed = false;
@@ -220,7 +229,7 @@ function preventAdvance(owner: unknown): Suppression | undefined {
           enumerable: original?.enumerable ?? false,
           set: update,
         }),
-      )
+      ) === true
     )
       observedSetter = update;
   }
@@ -228,13 +237,14 @@ function preventAdvance(owner: unknown): Suppression | undefined {
     maintain,
     restore() {
       if (!ownsSetter()) return;
-      if (observedSetter) {
-        if (original) Reflect.defineProperty(owner, flag, original);
+      if (observedSetter !== undefined) {
+        if (original !== undefined)
+          Reflect.defineProperty(owner, flag, original);
         else Reflect.deleteProperty(owner, flag);
       }
       if (!suppressed || read(owner, flag) !== false) return;
       if (
-        !original &&
+        original === undefined &&
         Object.getOwnPropertyDescriptor(owner, flag)?.value === false
       )
         Reflect.deleteProperty(owner, flag);
@@ -245,7 +255,7 @@ function preventAdvance(owner: unknown): Suppression | undefined {
 
 function preventNativeAdvance(manager: Element): Suppression | undefined {
   const native = read(manager, "TEST_ONLY");
-  if (!native || typeof native !== "object") return;
+  if (native === null || typeof native !== "object") return;
   const method = "setCanAutoAdvance";
   const setter = read(native, method);
   if (typeof setter !== "function") return;
@@ -263,7 +273,7 @@ function preventNativeAdvance(manager: Element): Suppression | undefined {
   const ownsMethod = (): boolean =>
     observed
       ? attempt(() => Object.getOwnPropertyDescriptor(native, method))?.get ===
-          get
+        get
       : read(native, method) === setter;
   const write = (value: boolean) =>
     attempt(() => {
@@ -278,7 +288,7 @@ function preventNativeAdvance(manager: Element): Suppression | undefined {
   function suppress(): boolean {
     const nativeState = readNativeState?.();
     const readState =
-      typeof nativeState === "boolean" && readNativeState
+      typeof nativeState === "boolean" && readNativeState !== undefined
         ? readNativeState
         : readManagerState;
     const previous =
@@ -295,9 +305,9 @@ function preventNativeAdvance(manager: Element): Suppression | undefined {
     Object.getOwnPropertyDescriptor(native, method),
   );
   if (
-    original
-      ? original.configurable && original.writable
-      : inheritedProperty(native, method)?.writable
+    original !== undefined
+      ? original.configurable === true && original.writable === true
+      : inheritedProperty(native, method)?.writable === true
   ) {
     function wrap(candidate: unknown): unknown {
       if (typeof candidate !== "function") return candidate;
@@ -339,7 +349,7 @@ function preventNativeAdvance(manager: Element): Suppression | undefined {
     restore() {
       if (!ownsMethod()) return;
       if (observed) {
-        if (original)
+        if (original !== undefined)
           Reflect.defineProperty(native, method, { ...original, value: raw });
         else {
           Reflect.deleteProperty(native, method);
@@ -358,7 +368,7 @@ function desktop(root: Element, signal: AbortSignal): void {
   let watching = false;
   const observer = new MutationObserver((records) => {
     if (
-      !suppression ||
+      suppression === undefined ||
       records.some(({ addedNodes, removedNodes }) =>
         [...addedNodes, ...removedNodes].some(
           (node) =>
@@ -394,19 +404,18 @@ function desktop(root: Element, signal: AbortSignal): void {
     const nextManager =
       root.querySelector("yt-playlist-manager") ??
       document.querySelector("yt-playlist-manager");
-    const nextController = nextManager
-      ? read(nextManager, "polymerController")
-      : undefined;
+    const nextController =
+      nextManager !== null ? read(nextManager, "polymerController") : undefined;
     if (
       nextManager === manager &&
       nextController === controller &&
-      suppression?.maintain()
+      suppression?.maintain() === true
     )
       return;
     restore();
     manager = nextManager;
     controller = nextController;
-    if (manager)
+    if (manager !== null)
       suppression =
         preventAdvance(controller) ??
         preventNativeAdvance(manager) ??
@@ -430,7 +439,9 @@ function desktop(root: Element, signal: AbortSignal): void {
 export function playlist(): void {
   recoverTerminalAudioSeek();
   if (!mobile) {
-    ready(() => app(desktop));
+    ready(() => {
+      app(desktop);
+    });
     return;
   }
   window.addEventListener(
@@ -438,7 +449,7 @@ export function playlist(): void {
     (event) => {
       const detail: unknown = "detail" in event ? event.detail : undefined;
       if (
-        detail &&
+        detail !== null &&
         typeof detail === "object" &&
         "state" in detail &&
         detail.state === 0 &&

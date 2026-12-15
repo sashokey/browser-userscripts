@@ -48,24 +48,25 @@ function containsSelector(node: Node, selector: string): boolean {
   return (
     node instanceof Element &&
     (node.matches(selector) ||
-      Boolean(node.firstElementChild && node.querySelector(selector)))
+      Boolean(node.firstElementChild !== null && node.querySelector(selector)))
   );
 }
 
 function desktopAnchor(menus: readonly Element[]): Element | undefined {
   const anchors: Element[] = [];
   for (const scope of menus) {
-    if (scope.closest('tp-yt-iron-dropdown[aria-hidden="true"]')) continue;
+    if (scope.closest('tp-yt-iron-dropdown[aria-hidden="true"]') !== null)
+      continue;
     const rows = [
       ...scope.querySelectorAll("ytd-compact-link-renderer"),
     ].filter((row) => read(row, "data", "icon", "iconType") === "KEYBOARD");
     const [anchor] = rows;
-    if (rows.length === 1 && anchor) anchors.push(anchor);
+    if (rows.length === 1 && anchor !== undefined) anchors.push(anchor);
   }
-  const opened = anchors.filter((anchor) =>
-    anchor.closest("tp-yt-iron-dropdown[opened]"),
+  const opened = anchors.filter(
+    (anchor) => anchor.closest("tp-yt-iron-dropdown[opened]") != null,
   );
-  const eligible = opened.length ? opened : anchors;
+  const eligible = opened.length > 0 ? opened : anchors;
   return eligible.length === 1 ? eligible[0] : eligible.find(visible);
 }
 
@@ -76,8 +77,8 @@ export function settings(): void {
 
   function mount(menus: readonly Element[] = [], scope?: Element): void {
     const anchor = mobile ? undefined : desktopAnchor(menus);
-    if (!anchor && !scope) {
-      if (mounted) {
+    if (anchor === undefined && scope === undefined) {
+      if (mounted !== null) {
         mounted.remove();
         mounted = null;
         controls.clear();
@@ -85,8 +86,8 @@ export function settings(): void {
       return;
     }
     if (
-      mounted &&
-      (anchor
+      mounted !== null &&
+      (anchor !== undefined
         ? mounted.previousElementSibling === anchor
         : mounted.parentElement === scope)
     )
@@ -108,11 +109,13 @@ export function settings(): void {
       knob.className = "ytt-setting-switch";
       knob.setAttribute("aria-hidden", "true");
       button.append(svg(path), text, knob);
-      activation(button, () => flip(key));
+      activation(button, () => {
+        flip(key);
+      });
       controls.set(key, button);
       group.append(button);
     }
-    if (anchor) anchor.after(group);
+    if (anchor !== undefined) anchor.after(group);
     else scope?.append(group);
   }
 
@@ -188,9 +191,9 @@ export function settings(): void {
           containsSelector(node, `ytd-app,${popupSelector}`),
         ),
       );
-      if (!changed && !(observed && !observed.isConnected)) return;
+      if (!changed && !(observed !== null && !observed.isConnected)) return;
       const popup = document.querySelector(popupSelector);
-      if (!popup || popup === observed) watchPopupParents(popup);
+      if (popup === null || popup === observed) watchPopupParents(popup);
       sync();
     });
 
@@ -201,7 +204,7 @@ export function settings(): void {
           popup?.parentElement ??
           document.querySelector("ytd-app") ??
           document.body;
-        parent;
+        parent !== null;
         parent = parent.parentElement
       ) {
         popupParents.observe(parent, { childList: true });
@@ -239,9 +242,9 @@ export function settings(): void {
 
     function sync(): void {
       const popup = document.querySelector(popupSelector);
-      if (popup) observe(popup);
-      else if (observed && observed !== document.body) stopObserving();
-      menus = popup ? [...popup.querySelectorAll(menuSelector)] : [];
+      if (popup !== null) observe(popup);
+      else if (observed !== null && observed !== document.body) stopObserving();
+      menus = popup !== null ? [...popup.querySelectorAll(menuSelector)] : [];
       mount(menus);
     }
 
@@ -251,7 +254,7 @@ export function settings(): void {
         const [overlay] = event.composedPath();
         if (
           overlay instanceof Element &&
-          overlay.closest(popupSelector) &&
+          overlay.closest(popupSelector) !== null &&
           containsSelector(overlay, menuSelector)
         )
           sync();
@@ -269,7 +272,7 @@ export function settings(): void {
           return;
         const popup = document.querySelector(popupSelector);
         observe(popup ?? document.body);
-        if (!popup) {
+        if (popup === null) {
           window.clearTimeout(deadline);
           deadline = window.setTimeout(stopObserving, 3000);
         }
@@ -279,7 +282,7 @@ export function settings(): void {
     );
     app(() => {
       sync();
-      if (!observed) watchPopupParents(null);
+      if (observed === null) watchPopupParents(null);
     });
   }
 }

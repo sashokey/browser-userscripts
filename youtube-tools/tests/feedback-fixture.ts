@@ -69,17 +69,18 @@ export function installNativeMenu({
     });
     const itemData = rows.map(({ key, label, modelIcon, modelCommand }) => ({
       ...rowData(card.id, key, modelCommand),
-      ...(modelIcon && {
-        title: { content: label },
-        leadingImage: {
-          sources: [{ clientResource: { imageName: modelIcon } }],
-        },
-      }),
+      ...(modelIcon !== undefined &&
+        modelIcon !== "" && {
+          title: { content: label },
+          leadingImage: {
+            sources: [{ clientResource: { imageName: modelIcon } }],
+          },
+        }),
     }));
     if (
       linkToCard &&
-      trigger &&
-      (mobile || rows.some((row) => row.modelIcon))
+      trigger !== null &&
+      (mobile || rows.some((row) => (row.modelIcon?.length ?? 0) > 0))
     ) {
       const view = document.createElement("button-view-model");
       const listViewModel = {
@@ -125,22 +126,24 @@ export function installNativeMenu({
         ] of rows.entries()) {
           menu.insertAdjacentHTML(
             "beforeend",
-            `<yt-list-item-view-model ${rowAttributes}><button type="button" role="menuitem" ${attributes}>${icon ? `<svg width="24" height="24" aria-hidden="true"><path d="${icon}"></path></svg>` : ""}</button></yt-list-item-view-model>`,
+            `<yt-list-item-view-model ${rowAttributes}><button type="button" role="menuitem" ${attributes}>${icon !== undefined && icon !== "" ? `<svg width="24" height="24" aria-hidden="true"><path d="${icon}"></path></svg>` : ""}</button></yt-list-item-view-model>`,
           );
           const wrong = conflictingRow && key === "channel";
           if (
             linkToCard &&
-            ((mobile && key === "channel") || rows[index]?.modelIcon)
+            ((mobile && key === "channel") ||
+              (rows[index]?.modelIcon?.length ?? 0) > 0)
           )
             Object.assign(menu.lastElementChild ?? {}, {
               data: wrong ? rowData("beta", key) : itemData[index],
             });
           const data = itemData[index];
-          const targetId: unknown = data && Reflect.get(data, "targetId");
+          const targetId: unknown =
+            data === undefined ? undefined : Reflect.get(data, "targetId");
           if (!wrong && typeof targetId === "string")
             menu.lastElementChild?.setAttribute("data-target-id", targetId);
           const button = menu.lastElementChild?.querySelector("button");
-          if (!button) throw new Error("Missing native menu button");
+          if (button == null) throw new Error("Missing native menu button");
           button.append(label);
           button.addEventListener("click", () => {
             card.dataset["nativeClicks"] = String(
@@ -165,13 +168,13 @@ export function installNativeMenu({
             const undo = document.createElement("button");
             undo.type = "button";
             undo.textContent = "Undo";
-            undo.addEventListener("click", () =>
+            undo.addEventListener("click", () => {
               card.replaceChildren(
                 ...original.filter(
                   (node) => node !== null && node !== undefined,
                 ),
-              ),
-            );
+              );
+            });
             card.replaceChildren(undo);
             if (deferredClose)
               card.addEventListener("fixture-complete-native-close", close, {
@@ -237,7 +240,7 @@ export function setInlineMenu(
   },
 ): void {
   const button = element.querySelector("button.fixture-trigger");
-  if (!button) throw new Error("Missing menu trigger");
+  if (button === null) throw new Error("Missing menu trigger");
   const current = button.closest("button-view-model");
   const view = element.ownerDocument.createElement("button-view-model");
   const listItems: object[] = actions.map(({ label, icon, key, command }) => ({
@@ -249,7 +252,7 @@ export function setInlineMenu(
           onTap: {
             innertubeCommand:
               command ??
-              (key
+              (key !== undefined && key !== ""
                 ? {
                     feedbackEndpoint: { feedbackToken: `${element.id}:${key}` },
                   }
@@ -267,7 +270,7 @@ export function setInlineMenu(
     showSheetCommand: { panelLoadingStrategy: { inlineContent } },
   };
   const data = { onTap: { innertubeCommand } };
-  if (keepTrigger && current) {
+  if (keepTrigger && current !== null) {
     Object.assign(current, { data });
     return;
   }

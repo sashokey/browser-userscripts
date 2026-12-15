@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFile, cp, mkdtemp, rm, symlink } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdtemp,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -8,7 +16,12 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 
-async function fixture(t: TestContext, code: string, file = "probe.ts") {
+async function fixture(
+  t: TestContext,
+  code: string,
+  file = "probe.ts",
+  configure?: (cwd: string) => Promise<void>,
+) {
   const cwd = await mkdtemp(join(tmpdir(), "youtube-tools-checks-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await symlink(
@@ -28,6 +41,7 @@ async function fixture(t: TestContext, code: string, file = "probe.ts") {
   ])
     await cp(new URL(path, root), join(cwd, path), { recursive: true });
   await appendFile(join(cwd, file), "\n" + code);
+  await configure?.(cwd);
   const env = { ...process.env };
   delete env["NODE_TEST_CONTEXT"];
   return (command: string, ...args: string[]) => {
@@ -103,3 +117,158 @@ for (const args of [["tools/build.ts"], ["tools/build.ts", "--check"]]) {
     assert.match(output, /Error: .*esbuild.*warning/i);
   });
 }
+
+const unsafe = `
+  export const untyped: any = JSON.parse("null");
+  export const unsafeValue = JSON.parse("null");
+  export function readUnsafe() { return unsafeValue.property(); }
+  export function takesString(text: string) { return text; }
+  takesString(unsafeValue);
+  export function asserted(value: unknown) { return value as string; }
+  export function assumed(value?: string) { return value!; }
+  // @ts-ignore
+  export const ignored = 1;
+`;
+
+const strict = `
+  export function choose(value: "a" | "b", count: number, flag?: boolean, owner?: object) {
+    if (value !== null) Math.random();
+    if (count) Math.random();
+    if (value) Math.random();
+    if (flag) Math.random();
+    if (owner) Math.random();
+    switch (value) { case "a": return 1; default: return 2; }
+  }
+`;
+
+for (const path of [
+  "probe.ts",
+  "src/probe.ts",
+  "tests/probe.ts",
+  "tools/probe.ts",
+]) {
+  void test(
+    path +
+      " rejects unsafe values, implicit conditions and incomplete switches",
+    async (t) => {
+      const reject = await fixture(t, unsafe + strict, path);
+      const output = reject("npm", "run", "lint");
+      for (const rule of [
+        "no-explicit-any",
+        "no-unsafe-assignment",
+        "no-unsafe-argument",
+        "no-unsafe-call",
+        "no-unsafe-member-access",
+        "no-unsafe-return",
+        "no-unsafe-type-assertion",
+        "no-non-null-assertion",
+        "ban-ts-comment",
+        "no-unnecessary-condition",
+        "switch-exhaustiveness-check",
+      ])
+        assert.ok(output.includes("@typescript-eslint/" + rule), output);
+      assert.equal(
+        output.match(/@typescript-eslint\/strict-boolean-expressions/g)?.length,
+        4,
+        output,
+      );
+    },
+  );
+}
+
+void test("typecheck rejects implicit any in a tool", async (t) => {
+  const reject = await fixture(
+    t,
+    "export function identity(value) { return value; }",
+    "tools/probe.ts",
+  );
+  assert.match(reject("npm", "run", "typecheck"), /TS7006/);
+});
+
+function compilerOverride(options: object) {
+  return async (cwd: string) => {
+    const config = join(cwd, "tsconfig.json");
+    await rename(config, join(cwd, "base.json"));
+    await writeFile(
+      config,
+      JSON.stringify({ extends: "./base.json", ...options }),
+    );
+  };
+}
+
+function lintOverride(options: object) {
+  return async (cwd: string) => {
+    const config = join(cwd, "eslint.config.ts");
+    await rename(config, join(cwd, "base.ts"));
+    await writeFile(
+      config,
+      `
+      import base from "./base.ts";
+      export default [...base, ${JSON.stringify(options)}];
+    `,
+    );
+  };
+}
+
+for (const [name, configure, diagnostic] of [
+  [
+    "weakening an inherited strict compiler flag",
+    compilerOverride({
+      compilerOptions: { noImplicitAny: false },
+    }),
+    /noImplicitAny/,
+  ],
+  [
+    "a test excluded from type checking",
+    compilerOverride({
+      exclude: ["node_modules", ".build", "tests/probe.ts"],
+    }),
+    /tests\/probe\.ts.*TypeScript/,
+  ],
+  [
+    "an ignored test",
+    lintOverride({ ignores: ["tests/probe.ts"] }),
+    /tests\/probe\.ts.*ESLint/,
+  ],
+  [
+    "switching off type-aware lint for tests",
+    lintOverride({
+      files: ["tests/**/*.ts"],
+      languageOptions: { parserOptions: { projectService: false } },
+    }),
+    /tests\/.*projectService/,
+  ],
+  [
+    "allowing numbers in tool conditions",
+    lintOverride({
+      files: ["tools/**/*.ts"],
+      rules: {
+        "@typescript-eslint/strict-boolean-expressions": [
+          "error",
+          { allowNumber: true },
+        ],
+      },
+    }),
+    /tools\/.*strict-boolean-expressions/,
+  ],
+] as const) {
+  void test("build rejects " + name, async (t) => {
+    const reject = await fixture(t, "", "tests/probe.ts", configure);
+    assert.match(reject("npm", "run", "build"), diagnostic);
+  });
+}
+
+void test("test rejects a rule disabled only for tools", async (t) => {
+  const reject = await fixture(
+    t,
+    "",
+    "probe.ts",
+    lintOverride({
+      files: ["tools/**/*.ts"],
+      rules: {
+        "@typescript-eslint/switch-exhaustiveness-check": "off",
+      },
+    }),
+  );
+  assert.match(reject("npm", "test"), /tools\/.*switch-exhaustiveness-check/);
+});

@@ -24,7 +24,8 @@ class Element extends EventTarget {
   readonly style = {
     paddingBlockStart: "",
     paddingBlockEnd: "",
-    setProperty: (name: string, value: string) => this.properties.set(name, value),
+    setProperty: (name: string, value: string) =>
+      this.properties.set(name, value),
     getPropertyValue: (name: string) => this.properties.get(name) ?? "",
     removeProperty: (name: string) => this.properties.delete(name),
   };
@@ -90,7 +91,7 @@ class Element extends EventTarget {
 
   remove(): void {
     const parent = this.parentElement;
-    if (!parent) return;
+    if (parent === undefined) return;
     parent.children.splice(parent.children.indexOf(this), 1);
     this.parentElement = undefined;
   }
@@ -317,8 +318,12 @@ async function fixture(context: TestContext, abortFetch = false) {
     start: () => {
       Reflect.apply(sync, null, [app]);
     },
-    close: () => sync(null),
-    rerender: () => notify(page),
+    close: () => {
+      sync(null);
+    },
+    rerender: () => {
+      notify(page);
+    },
     nativeUpdate: () => {
       notify(wrapper);
       notify(page);
@@ -335,7 +340,7 @@ async function fixture(context: TestContext, abortFetch = false) {
     removeNative: () => panel.elements.delete(shelf),
     view: () => panel.querySelector(`.${viewport}`),
     resolve: (response: Response) => {
-      assert.ok(deferred);
+      assert.ok(deferred !== undefined);
       deferred(response);
     },
     changeTrack: (
@@ -393,12 +398,15 @@ void test("replaces the synced lyrics once when the track changes", async (conte
   scene.resolve(timed("First track"));
   await nextTurn();
   const original = scene.view();
-  assert.ok(original);
+  assert.ok(original !== null);
   scene.changeTrack();
   scene.start();
   await nextTurn();
   assert.equal(original.parentElement, undefined);
-  assert.equal(scene.view()?.children[0]?.children[0]?.textContent, "New track");
+  assert.equal(
+    scene.view()?.children[0]?.children[0]?.textContent,
+    "New track",
+  );
   assert.equal(scene.calls(), 4);
   scene.close();
   assert.equal(scene.view(), null);
@@ -423,7 +431,7 @@ void test("keeps the same synced viewport and scroll when YouTube hides and rest
   scene.resolve(timed("Same track"));
   await nextTurn();
   const view = scene.view();
-  assert.ok(view);
+  assert.ok(view !== null);
   view.scrollTop = 38;
   scene.native.shown = false;
   scene.nativeUpdate();
@@ -455,7 +463,7 @@ void test("updates the footer when the native shelf is replaced and restores a d
   scene.resolve(timed("Persistent view"));
   await nextTurn();
   const view = scene.view();
-  assert.ok(view);
+  assert.ok(view !== null);
   scene.replaceNative();
   assert.equal(view.children.at(-1)?.textContent, "Replacement source");
   view.remove();
@@ -633,7 +641,7 @@ void test("retains the synced view during a temporary native lyrics metadata res
   scene.resolve(timed("Current track"));
   await nextTurn();
   const view = scene.view();
-  assert.ok(view);
+  assert.ok(view !== null);
   view.scrollTop = 30;
   scene.unsetPanelData();
   assert.ok(scene.view() === view);

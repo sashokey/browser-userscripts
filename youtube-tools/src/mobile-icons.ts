@@ -15,7 +15,7 @@ function iconService(client: object): unknown {
   for (const value of dataProperties(client)) {
     if (typeof value !== "function") {
       if (read(value, "name") === "ICON_MANAGER_TOKEN") {
-        if (token && token !== value) return;
+        if (token !== undefined && token !== value) return;
         token = value;
       }
       continue;
@@ -24,11 +24,18 @@ function iconService(client: object): unknown {
     if (!source.includes(".resolve(")) continue;
     for (const match of source.matchAll(calls)) {
       const key = match[2];
-      if (key && Object.hasOwn(client, key)) factories.add(key);
+      if (key !== undefined && key !== "" && Object.hasOwn(client, key))
+        factories.add(key);
     }
   }
   const [key] = factories;
-  if (!token || !key || factories.size !== 1) return;
+  if (
+    token === undefined ||
+    key === undefined ||
+    key === "" ||
+    factories.size !== 1
+  )
+    return;
   const registry: unknown = Object.getOwnPropertyDescriptor(client, key)?.value;
   if (typeof registry !== "function") return;
   const services: unknown = Reflect.apply(registry, client, []);
@@ -39,11 +46,11 @@ function iconService(client: object): unknown {
 
 export function mobileIconRenderer(): Render | undefined {
   const client = read(unsafeWindow, "default_c3_base");
-  if (!client || typeof client !== "object") return;
+  if (client === null || typeof client !== "object") return;
   const manager = iconService(client);
-  if (!manager || typeof manager !== "object") return;
+  if (manager === null || typeof manager !== "object") return;
   const prototype: unknown = Object.getPrototypeOf(manager);
-  if (!prototype || typeof prototype !== "object") return;
+  if (prototype === null || typeof prototype !== "object") return;
   const methods = dataProperties(prototype).filter(
     (value) =>
       typeof value === "function" &&

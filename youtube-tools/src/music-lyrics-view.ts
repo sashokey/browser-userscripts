@@ -90,7 +90,10 @@ function followScroll(
   delay: number,
   reducedMotion: MediaQueryList,
   signal: AbortSignal,
-  { onManualScroll, onPosition }: {
+  {
+    onManualScroll,
+    onPosition,
+  }: {
     onManualScroll?: () => void;
     onPosition?: (remainder: number) => void;
   } = {},
@@ -107,7 +110,10 @@ function followScroll(
   }
 
   function scrollTo(top: number): void {
-    viewport.scrollTop = onPosition && !reducedMotion.matches ? Math.floor(top) : top;
+    viewport.scrollTop =
+      onPosition !== undefined && !reducedMotion.matches
+        ? Math.floor(top)
+        : top;
     position = viewport.scrollTop;
     onPosition?.(reducedMotion.matches ? 0 : position - top);
   }
@@ -132,7 +138,9 @@ function followScroll(
       return;
     }
     const stagger =
-      startStagger && distance > 0 && distance <= viewport.clientHeight;
+      startStagger !== undefined &&
+      distance > 0 &&
+      distance <= viewport.clientHeight;
     if (stagger) startStagger(distance);
     const duration = stagger ? cueTransitionDuration : transitionDuration;
     let started: number | undefined;
@@ -169,7 +177,10 @@ function followScroll(
   function listen(): void {
     for (const event of manualInputEvents)
       viewport.addEventListener(event, pause, { passive: true, signal });
-    viewport.addEventListener("scroll", handleScroll, { passive: true, signal });
+    viewport.addEventListener("scroll", handleScroll, {
+      passive: true,
+      signal,
+    });
   }
 
   function setViewport(next: HTMLElement): void {
@@ -237,9 +248,12 @@ export function followPlainLyrics(
   signal: AbortSignal,
 ): () => void {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const pageScroller = panel.parentElement?.closest("#side-panel")?.parentElement;
+  const pageScroller =
+    panel.parentElement?.closest("#side-panel")?.parentElement;
   let viewport = panel;
-  const clearRemainder = () => { panel.style.removeProperty(scrollRemainder); };
+  const clearRemainder = () => {
+    panel.style.removeProperty(scrollRemainder);
+  };
   const following = followScroll(
     panel,
     () => {
@@ -259,17 +273,22 @@ export function followPlainLyrics(
     {
       onManualScroll: clearRemainder,
       onPosition: (offset) => {
-        const value = `${offset}px`;
+        const value = `${String(offset)}px`;
         if (offset === 0) clearRemainder();
         else if (panel.style.getPropertyValue(scrollRemainder) !== value)
           panel.style.setProperty(scrollRemainder, value);
       },
     },
   );
-  const update = () => following.follow(false);
+  const update = () => {
+    following.follow(false);
+  };
   function updateLayout(): void {
-    const next = pageScroller && getComputedStyle(pageScroller).overflowY === "auto"
-      ? pageScroller : panel;
+    const next =
+      pageScroller != null &&
+      getComputedStyle(pageScroller).overflowY === "auto"
+        ? pageScroller
+        : panel;
     if (next !== viewport) {
       viewport.removeAttribute(plainLyricsViewport);
       viewport = next;
@@ -277,30 +296,47 @@ export function followPlainLyrics(
       clearRemainder();
       following.setViewport(viewport);
     }
-    const text = [...panel.querySelectorAll(`${shelfSelector} .description`)]
-      .find((element) => element.getClientRects().length > 0);
-    if (text && viewport.clientHeight) {
-      const preceding = parseFloat(panel.style.getPropertyValue(plainLeading)) || 0;
-      const remainder = parseFloat(panel.style.getPropertyValue(scrollRemainder)) || 0;
+    const text = [
+      ...panel.querySelectorAll(`${shelfSelector} .description`),
+    ].find((element) => element.getClientRects().length > 0);
+    if (text !== undefined && viewport.clientHeight > 0) {
+      const offset = (name: string) => {
+        const value = parseFloat(panel.style.getPropertyValue(name));
+        return Number.isNaN(value) ? 0 : value;
+      };
+      const preceding = offset(plainLeading);
+      const remainder = offset(scrollRemainder);
       const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
-      const naturalCenter = text.getBoundingClientRect().top
-        - viewport.getBoundingClientRect().top - viewport.clientTop
-        + viewport.scrollTop - preceding - remainder + lineHeight / 2;
-      const leading = Math.max(0, Math.round(viewport.clientHeight * anchor - naturalCenter));
+      const naturalCenter =
+        text.getBoundingClientRect().top -
+        viewport.getBoundingClientRect().top -
+        viewport.clientTop +
+        viewport.scrollTop -
+        preceding -
+        remainder +
+        lineHeight / 2;
+      const leading = Math.max(
+        0,
+        Math.round(viewport.clientHeight * anchor - naturalCenter),
+      );
       if (Number.isFinite(leading) && preceding !== leading)
-        panel.style.setProperty(plainLeading, `${leading}px`);
+        panel.style.setProperty(plainLeading, `${String(leading)}px`);
     }
     update();
   }
   const observer = new ResizeObserver(updateLayout);
   observer.observe(panel);
-  if (pageScroller) observer.observe(pageScroller);
-  signal.addEventListener("abort", () => {
-    clearRemainder();
-    viewport.removeAttribute(plainLyricsViewport);
-    panel.style.removeProperty(plainLeading);
-    observer.disconnect();
-  }, { once: true });
+  if (pageScroller != null) observer.observe(pageScroller);
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearRemainder();
+      viewport.removeAttribute(plainLyricsViewport);
+      panel.style.removeProperty(plainLeading);
+      observer.disconnect();
+    },
+    { once: true },
+  );
   updateLayout();
   watchPosition(video, update, () => !reducedMotion.matches, signal);
   return updateLayout;
@@ -312,7 +348,7 @@ function updateInstrumentalProgress(
   start: number,
   end: number,
 ): void {
-  const progress = `${Math.round(((time - start) / (end - start)) * 1000) / 10}%`;
+  const progress = `${String(Math.round(((time - start) / (end - start)) * 1000) / 10)}%`;
   if (counter.style.getPropertyValue(progressProperty) !== progress)
     counter.style.setProperty(progressProperty, progress);
 }
@@ -354,8 +390,8 @@ export function renderLyrics(
   function updateSource(): void {
     const source = panel
       .querySelector(`${shelfSelector} .footer`)
-      ?.textContent?.trim();
-    if (!source) {
+      ?.textContent.trim();
+    if (source === undefined || source === "") {
       footer.remove();
       return;
     }
@@ -401,7 +437,7 @@ export function renderLyrics(
     const step = Math.min(distance * 0.1, 5);
     for (let next = index + 1; next < rows.length; next += 1) {
       const row = rows[next];
-      if (!row || row.offsetTop >= bottom) break;
+      if (row === undefined || row.offsetTop >= bottom) break;
       offsets.set(row, {
         start: offsets.get(row)?.start ?? "0px 0px",
         peak: step * Math.min(next - index, 4),
@@ -411,7 +447,11 @@ export function renderLyrics(
       const animation = row.animate(
         [
           { translate: start, offset: 0, easing: "ease-in-out" },
-          { translate: `0px ${peak}px`, offset: 0.45, easing: "ease-in-out" },
+          {
+            translate: `0px ${String(peak)}px`,
+            offset: 0.45,
+            easing: "ease-in-out",
+          },
           { translate: "0px 0px", offset: 1 },
         ],
         { duration: cueTransitionDuration },
@@ -424,11 +464,14 @@ export function renderLyrics(
   const following = followScroll(
     viewport,
     () =>
-      focus &&
-      Math.max(
-        0,
-        focus.offsetTop + focus.offsetHeight / 2 - viewport.clientHeight * anchor,
-      ),
+      focus === undefined
+        ? undefined
+        : Math.max(
+            0,
+            focus.offsetTop +
+              focus.offsetHeight / 2 -
+              viewport.clientHeight * anchor,
+          ),
     followDelay,
     reducedMotion,
     signal,
@@ -440,34 +483,39 @@ export function renderLyrics(
     const index = activeLyricIndex(lyrics, time);
     const line = lyrics[index];
     const row = rows[index];
-    if (!line || !row || !Number.isFinite(time)) return;
+    if (line === undefined || row === undefined || !Number.isFinite(time))
+      return;
     const elapsed = time - (previousTime ?? time);
     previousTime = time;
     if (video.seeking || elapsed < 0 || elapsed > cueContinuityLimit)
       cancelStagger();
 
     const gap = gaps.get(time < line.start ? index : index + 1);
-    const inGap = gap && time >= gap.start && time < gap.end ? gap : undefined;
+    const inGap =
+      gap !== undefined && time >= gap.start && time < gap.end
+        ? gap
+        : undefined;
     const counter = inGap?.counter;
     if (currentCounter !== counter) {
-      if (currentCounter) currentCounter.hidden = true;
-      if (counter) counter.hidden = false;
+      if (currentCounter !== undefined) currentCounter.hidden = true;
+      if (counter !== undefined) counter.hidden = false;
       currentCounter = counter;
     }
-    if (inGap) {
+    if (inGap !== undefined) {
       const remaining = Math.ceil((inGap.end - time) / 1000);
       const minutes = Math.floor(remaining / 60);
       const seconds = String(remaining % 60).padStart(2, "0");
-      const text = `♪ ${minutes}:${seconds}`;
+      const text = `♪ ${String(minutes)}:${seconds}`;
       if (inGap.counter.textContent !== text) inGap.counter.textContent = text;
       if (!reducedMotion.matches)
         updateInstrumentalProgress(inGap.counter, time, inGap.start, inGap.end);
     }
 
-    const nextActive = !inGap && time >= line.start ? row : undefined;
+    const nextActive =
+      inGap === undefined && time >= line.start ? row : undefined;
     const continuousTransition =
-      active &&
-      nextActive &&
+      active !== undefined &&
+      nextActive !== undefined &&
       active !== nextActive &&
       focus === active &&
       !video.paused &&
@@ -482,11 +530,13 @@ export function renderLyrics(
     const nextFocus = counter ?? row;
     if (nextFocus !== focus || force) {
       focus = nextFocus;
-      if (viewport.clientHeight)
+      if (viewport.clientHeight > 0)
         following.follow(
           animate,
           continuousTransition
-            ? (distance) => staggerRows(index, distance)
+            ? (distance) => {
+                staggerRows(index, distance);
+              }
             : undefined,
         );
     }
@@ -494,12 +544,13 @@ export function renderLyrics(
 
   function resize(): void {
     const leading = gaps.get(0)?.counter;
-    const first = leading && !leading.hidden ? leading : rows[0];
+    const first =
+      leading !== undefined && leading.hidden === false ? leading : rows[0];
     const last = rows.at(-1);
     const height = viewport.clientHeight;
-    if (!first || !last || !height) return;
-    list.style.paddingBlockStart = `${Math.max(0, height * anchor - first.offsetHeight / 2)}px`;
-    list.style.paddingBlockEnd = `${Math.max(0, height * (1 - anchor) - last.offsetHeight / 2)}px`;
+    if (first === undefined || last === undefined || height === 0) return;
+    list.style.paddingBlockStart = `${String(Math.max(0, height * anchor - first.offsetHeight / 2))}px`;
+    list.style.paddingBlockEnd = `${String(Math.max(0, height * (1 - anchor) - last.offsetHeight / 2))}px`;
     update(false, true);
   }
 
@@ -540,7 +591,7 @@ export function renderLyrics(
     "click",
     (event) => {
       const lyric = lyricFor(event.target);
-      if (lyric) seek(lyric);
+      if (lyric !== undefined) seek(lyric);
     },
     { signal },
   );
@@ -554,7 +605,7 @@ export function renderLyrics(
     )
       return;
     const lyric = lyricFor(event.target);
-    if (!lyric) return;
+    if (lyric === undefined) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type === "keydown" && !event.repeat) seek(lyric);
@@ -562,6 +613,13 @@ export function renderLyrics(
   for (const event of ["keydown", "keyup"] as const)
     window.addEventListener(event, activateWithKey, { capture: true, signal });
   resize();
-  watchPosition(video, () => update(true), () => !reducedMotion.matches, signal);
+  watchPosition(
+    video,
+    () => {
+      update(true);
+    },
+    () => !reducedMotion.matches,
+    signal,
+  );
   return viewport;
 }

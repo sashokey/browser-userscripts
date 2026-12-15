@@ -111,11 +111,14 @@ void test("removing the Audio only preference restores ordinary player configura
       key: string,
       listener: (key: string, before: unknown, after: unknown) => void,
     ) {
-      if (key === "audioOnly") remove = () => listener(key, true, undefined);
+      if (key === "audioOnly")
+        remove = () => {
+          listener(key, true, undefined);
+        };
     },
   });
   application.create({}, { args: {} });
-  assert.ok(remove);
+  assert.ok(remove !== undefined);
   remove();
   application.create({}, { args: {} });
   assert.deepEqual(calls, [true, undefined]);

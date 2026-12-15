@@ -13,16 +13,18 @@ const subscribers: Record<Setting, Set<() => void>> = {
 function update(key: Setting, value: unknown): void {
   if (typeof value !== "boolean" || settings[key] === value) return;
   settings[key] = value;
-  subscribers[key].forEach((listener) => listener());
+  subscribers[key].forEach((listener) => {
+    listener();
+  });
 }
 
 export function initializePreferences(): void {
   for (const key of keys) {
     try {
       update(key, GM_getValue<unknown>(key, false));
-      GM_addValueChangeListener<unknown>(key, (_key, _before, value) =>
-        update(key, value === undefined ? false : value),
-      );
+      GM_addValueChangeListener<unknown>(key, (_key, _before, value) => {
+        update(key, value === undefined ? false : value);
+      });
     } catch {}
   }
 }
@@ -44,7 +46,7 @@ export function listen(
   run: () => void,
   signal?: AbortSignal,
 ): void {
-  if (signal?.aborted) return;
+  if (signal?.aborted === true) return;
   subscribers[key].add(run);
   signal?.addEventListener("abort", () => subscribers[key].delete(run), {
     once: true,

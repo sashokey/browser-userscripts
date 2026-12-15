@@ -52,12 +52,14 @@ function openedLegacyMenu(
   trigger: HTMLElement,
   route: string,
 ): Element | undefined {
-  if (!mobile || !trigger.closest("ytm-menu")) return;
+  if (!mobile || trigger.closest("ytm-menu") === null) return;
   const destination = new URL("#menu", route).href;
   if (destination === route || destination !== location.href) return;
   const menus = openMenus();
   const [menu] = menus;
-  return menus.length === 1 && menu?.matches(legacyMenu) ? menu : undefined;
+  return menus.length === 1 && menu?.matches(legacyMenu) === true
+    ? menu
+    : undefined;
 }
 
 function rowCommand(data: unknown): unknown {
@@ -72,21 +74,25 @@ function rowCommand(data: unknown): unknown {
 
 function feedbackToken(data: unknown): string | undefined {
   const token = read(rowCommand(data), "feedbackEndpoint", "feedbackToken");
-  return typeof token === "string" && token ? token : undefined;
+  return typeof token === "string" && token.length > 0 ? token : undefined;
 }
 
 type MenuMarker = { selector: string; release(): void };
 type MenuIdentity = { tokens: Set<string>; marker?: MenuMarker };
 
 function markFeedbackRows(rows: object[]): MenuMarker | undefined {
-  if (!rows.length || typeof globalThis.crypto?.randomUUID !== "function")
+  if (
+    rows.length === 0 ||
+    typeof globalThis.crypto === "undefined" ||
+    typeof globalThis.crypto.randomUUID !== "function"
+  )
     return;
   const prefix = `ytt-feedback-${crypto.randomUUID()}-`;
   const marked: { row: object; id: string }[] = [];
   for (const [index, row] of rows.entries()) {
     try {
       if (Reflect.has(row, "targetId")) continue;
-      const id = `${prefix}${index}`;
+      const id = `${prefix}${String(index)}`;
       if (
         !Reflect.defineProperty(row, "targetId", {
           configurable: true,
@@ -99,7 +105,7 @@ function markFeedbackRows(rows: object[]): MenuMarker | undefined {
       marked.push({ row, id });
     } catch {}
   }
-  if (!marked.length) return;
+  if (marked.length === 0) return;
   const selector = `[data-target-id^="${prefix}"]`;
   return {
     selector,
@@ -110,9 +116,9 @@ function markFeedbackRows(rows: object[]): MenuMarker | undefined {
             Reflect.deleteProperty(row, "targetId");
         } catch {}
       }
-      document
-        .querySelectorAll(selector)
-        .forEach((element) => element.removeAttribute("data-target-id"));
+      document.querySelectorAll(selector).forEach((element) => {
+        element.removeAttribute("data-target-id");
+      });
     },
   };
 }
@@ -140,14 +146,14 @@ function otherMenuCommand(command: object): boolean {
     typeof url === "string"
       ? /^\/youtubei\/v\d+\/([a-z_]+)(?:\/|$)/.exec(url)?.[1]
       : undefined;
-  if (api) {
+  if (api !== undefined) {
     if (api === "feedback") return false;
     try {
       const endpoints = Object.keys(command).filter((name) =>
         name.endsWith("Endpoint"),
       );
       const [name] = endpoints;
-      if (endpoints.length !== 1 || !name) return false;
+      if (endpoints.length !== 1 || name === undefined) return false;
       const endpoint = read(command, name);
       return (
         endpoint !== null &&
@@ -165,9 +171,9 @@ function otherMenuCommand(command: object): boolean {
     (read(signal, "signal") === "CLIENT_SIGNAL" &&
       Array.isArray(clientActions) &&
       clientActions.length > 0) ||
-    Boolean(
-      strategy && typeof strategy === "object" && !Array.isArray(strategy),
-    )
+    (strategy !== null &&
+      typeof strategy === "object" &&
+      !Array.isArray(strategy))
   );
 }
 
@@ -193,7 +199,7 @@ function addsToWatchLater(
 ): boolean {
   const edit = read(command, "playlistEditEndpoint");
   if (read(edit, "playlistId") !== "WL") return false;
-  if (!command || typeof command !== "object") return false;
+  if (command === null || typeof command !== "object") return false;
   try {
     if (
       Object.keys(command).some(
@@ -211,7 +217,7 @@ function addsToWatchLater(
   if (
     read(edits[0], "action") !== "ACTION_ADD_VIDEO" ||
     typeof video !== "string" ||
-    !video
+    video.length === 0
   )
     return false;
   try {
@@ -236,9 +242,10 @@ function watchLaterTitle(
   for (const item of items ?? []) {
     const row = read(item, "listItemViewModel");
     if (!isWatchLaterIcon(row)) continue;
-    if (title || !addsToWatchLater(rowCommand(row), anchor)) return;
+    if (title !== undefined || !addsToWatchLater(rowCommand(row), anchor))
+      return;
     const text = read(row, "title", "content");
-    if (typeof text !== "string" || !text.trim()) return;
+    if (typeof text !== "string" || text.trim().length === 0) return;
     title = text.trim();
   }
   return title;
@@ -262,27 +269,31 @@ export function availableActions({ element, anchor }: FeedbackTarget) {
 function availableFeedback(
   items: unknown[] | undefined,
 ): Set<Action> | undefined {
-  if (!items?.length) return;
+  if (items === undefined || items.length === 0) return;
   const available = new Set<Action>();
   for (const item of items) {
     const download = read(item, "downloadListItemViewModel");
-    if (download && typeof download === "object" && !Array.isArray(download))
+    if (
+      download !== null &&
+      typeof download === "object" &&
+      !Array.isArray(download)
+    )
       continue;
     const row = read(item, "listItemViewModel");
     const command = rowCommand(row);
-    if (!command || typeof command !== "object") return;
-    if (isWatchLaterIcon(row) && read(command, "playlistEditEndpoint"))
+    if (command === null || typeof command !== "object") return;
+    if (isWatchLaterIcon(row) && Boolean(read(command, "playlistEditEndpoint")))
       continue;
     const byIcon = resourceAction(row);
-    if (!read(command, "feedbackEndpoint")) {
-      if (!byIcon && otherMenuCommand(command)) continue;
+    if (!Boolean(read(command, "feedbackEndpoint"))) {
+      if (byIcon === undefined && otherMenuCommand(command)) continue;
       return;
     }
-    if (!feedbackToken(row)) return;
+    if (feedbackToken(row) === undefined) return;
     const title = read(row, "title", "content");
     const action =
       byIcon ?? (typeof title === "string" ? labelAction(title) : undefined);
-    if (!action) return;
+    if (action === undefined) return;
     available.add(action);
   }
   return available;
@@ -296,14 +307,14 @@ function menuIdentity(
   const candidates: object[] = [];
   for (const item of inlineMenuItems(trigger) ?? []) {
     const row = read(item, "listItemViewModel");
-    if (!row || typeof row !== "object") continue;
+    if (row === null || typeof row !== "object") continue;
     const token = feedbackToken(row);
-    if (token) tokens.add(token);
+    if (token !== undefined) tokens.add(token);
     else if (!addsToWatchLater(rowCommand(row), anchor)) continue;
     if (mobile) candidates.push(row);
   }
   const marker = markFeedbackRows(candidates);
-  return marker ? { tokens, marker } : { tokens };
+  return marker !== undefined ? { tokens, marker } : { tokens };
 }
 
 function menuAnchor(menu: Element): Element | undefined {
@@ -331,15 +342,19 @@ function menuOwner(
       !(anchor.contains(trigger) || trigger.contains(anchor)))
   )
     return "conflict";
-  const present = tokens.size
-    ? [...menu.querySelectorAll(nativeRow)]
-        .filter(visible)
-        .flatMap((row) => feedbackToken(read(row, "data")) ?? [])
-    : [];
+  const present =
+    tokens.size > 0
+      ? [...menu.querySelectorAll(nativeRow)]
+          .filter(visible)
+          .flatMap((row) => feedbackToken(read(row, "data")) ?? [])
+      : [];
   if (present.some((token) => !tokens.has(token))) return "conflict";
   if (anchor instanceof Element) return "anchor";
-  const markedRow = marker && menu.querySelector(marker.selector);
-  return present.length || (markedRow && visible(markedRow)) ? "row" : undefined;
+  const markedRow =
+    marker === undefined ? null : menu.querySelector(marker.selector);
+  return present.length > 0 || (markedRow !== null && visible(markedRow))
+    ? "row"
+    : undefined;
 }
 
 function inlineActions(trigger: Element, anchor: HTMLAnchorElement) {
@@ -349,12 +364,12 @@ function inlineActions(trigger: Element, anchor: HTMLAnchorElement) {
   for (const item of items ?? []) {
     const row = read(item, "listItemViewModel");
     const title = read(row, "title", "content");
-    if (typeof title !== "string" || !title.trim()) continue;
+    if (typeof title !== "string" || title.trim().length === 0) continue;
     const key = normalize(title);
     let action: Action | undefined;
     if (!titles.has(key)) {
       if (title.trim() === watchLater) action = "watchLater";
-      else if (feedbackToken(row))
+      else if (feedbackToken(row) !== undefined)
         action = resourceAction(row) ?? labelAction(title);
     }
     titles.set(key, action);
@@ -373,29 +388,35 @@ function feedbackRows(
     const row =
       node.closest(nativeRow) ?? node.closest("[role=menuitem]") ?? node;
     const prior = rows.get(row);
-    if (!prior || prior.contains(node)) rows.set(row, node);
+    if (prior === undefined || prior.contains(node)) rows.set(row, node);
   }
   const matches = new Map<
     Action,
     { row: Element; control: HTMLElement } | undefined
   >();
   for (const [row, control] of rows) {
-    if (control.closest(disabled)) continue;
+    if (control.closest(disabled) !== null) continue;
     const data = read(row, "data");
     const token = feedbackToken(data);
-    const title = normalize(control.innerText || row.textContent || "");
+    const text = control.innerText;
+    const title = normalize(
+      typeof text === "string" && text.length > 0 ? text : row.textContent,
+    );
     const command = rowCommand(data);
     if (
-      command &&
-      !token &&
+      Boolean(command) &&
+      token === undefined &&
       !(titles.get(title) === "watchLater" && addsToWatchLater(command, anchor))
     )
       continue;
-    if (token && titles.get(title) === "watchLater") continue;
+    if (token !== undefined && titles.get(title) === "watchLater") continue;
     const label = labelAction(title);
     const action =
-      (token && resourceAction(data)) ?? label ?? titles.get(title);
-    if (!action || (label && label !== action)) continue;
+      (token === undefined ? undefined : resourceAction(data)) ??
+      label ??
+      titles.get(title);
+    if (action === undefined || (label !== undefined && label !== action))
+      continue;
     if (titles.has(title) && titles.get(title) !== action) continue;
     matches.set(action, matches.has(action) ? undefined : { row, control });
   }
@@ -420,9 +441,9 @@ export function watchMenuIcons(
       ?.closest(".ytt-feedback-card")
       ?.querySelector(".ytt-feedback-thumbnail");
     if (
-      !trigger ||
+      trigger === null ||
       !(anchor instanceof HTMLAnchorElement) ||
-      openMenus().length
+      openMenus().length > 0
     )
       return;
     cancel?.();
@@ -435,18 +456,26 @@ export function watchMenuIcons(
         anchor.href !== href ||
         !trigger.isConnected ||
         !sameRoute(route)
-      )
-        return stop();
+      ) {
+        stop();
+        return;
+      }
       const menus = openMenus();
       const [menu] = menus;
-      if (!menu || menus.length !== 1) return;
+      if (menu === undefined || menus.length !== 1) return;
       const target = menuAnchor(menu);
-      if (target && !target.contains(trigger) && !trigger.contains(target))
-        return stop();
+      if (
+        target !== undefined &&
+        !target.contains(trigger) &&
+        !trigger.contains(target)
+      ) {
+        stop();
+        return;
+      }
       changes.disconnect();
       changes.observe(menu, options);
       for (const [action, match] of feedbackRows(menu, titles, anchor)) {
-        if (match) collect(action, match.row);
+        if (match !== undefined) collect(action, match.row);
       }
     });
     const timer = window.setTimeout(stop, menuTimeout);
@@ -476,7 +505,9 @@ function waitForMenuAction(
     let popup: Element | undefined;
     let surface: Element | undefined;
     const changes = new MutationObserver(check);
-    const timer = window.setTimeout(() => finish(), menuTimeout);
+    const timer = window.setTimeout(() => {
+      finish();
+    }, menuTimeout);
 
     function finish(entry?: HTMLElement): void {
       window.clearTimeout(timer);
@@ -497,21 +528,22 @@ function waitForMenuAction(
       }
       const owned = ownedMenus();
       const [open] = owned;
-      if (popup && (owned.length !== 1 || open !== popup)) {
+      if (popup !== undefined && (owned.length !== 1 || open !== popup)) {
         finish();
         return;
       }
-      if (!popup && owned.length === 1 && open) {
+      if (popup === undefined && owned.length === 1 && open !== undefined) {
         popup = open;
-        surface = exclusiveParent(
-          open,
-          `bottom-sheet-container,${legacyMenu},tp-yt-iron-dropdown`,
-        ) ?? open;
+        surface =
+          exclusiveParent(
+            open,
+            `bottom-sheet-container,${legacyMenu},tp-yt-iron-dropdown`,
+          ) ?? open;
         surface.setAttribute(menuMask, "");
       }
-      if (!popup) return;
+      if (popup === undefined) return;
       const entry = selectedEntry(popup);
-      if (entry) finish(entry);
+      if (entry !== undefined) finish(entry);
     }
 
     signal.addEventListener("abort", cancel, { once: true });
@@ -561,7 +593,7 @@ function waitForMenuClose(surface: Element): Promise<void> {
       subtree: true,
     });
     const parent = surface.parentElement;
-    if (parent) changes.observe(parent, { childList: true });
+    if (parent !== null) changes.observe(parent, { childList: true });
   });
 }
 
@@ -580,7 +612,7 @@ function waitForFeedbackResult(signal: AbortSignal): Promise<void> {
 
 function exclusiveParent(menu: Element, selector: string): Element | null {
   const parent = menu.closest(selector);
-  return parent &&
+  return parent !== null &&
     !openMenus().some((popup) => popup !== menu && parent.contains(popup))
     ? parent
     : null;
@@ -600,6 +632,10 @@ function close(menu: Element): void {
   if (typeof dismiss === "function") Reflect.apply(dismiss, dropdown, []);
 }
 
+function isHidden(button: HTMLButtonElement): boolean {
+  return button.hidden === true || button.hidden === "until-found";
+}
+
 export function activeRoute(): boolean {
   return /^(?:\/(?:results|watch)?\/?|\/feed\/(?:subscriptions|trending|explore)\/?)$/.test(
     location.pathname,
@@ -609,9 +645,10 @@ export function activeRoute(): boolean {
 function sameRoute(route: string, popup?: Element): boolean {
   if (location.href === route) return true;
   if (!mobile) return false;
-  const overlays = popup
-    ? [popup.matches(legacyMenu) ? "#menu" : "#bottom-sheet"]
-    : ["#menu", "#bottom-sheet"];
+  const overlays =
+    popup !== undefined
+      ? [popup.matches(legacyMenu) ? "#menu" : "#bottom-sheet"]
+      : ["#menu", "#bottom-sheet"];
   return overlays.some((hash) => new URL(hash, route).href === location.href);
 }
 
@@ -635,7 +672,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
   function validTarget({ item, trigger, href }: Operation<Card>): boolean {
     return (
       isCurrent(item) &&
-      !item.anchor.closest("[hidden]") &&
+      item.anchor.closest("[hidden]") === null &&
       visible(item.anchor) &&
       item.element.querySelector(triggerSelector) === trigger &&
       item.anchor.href === href
@@ -647,14 +684,15 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
     button: HTMLButtonElement,
     action: Action,
   ): Promise<void> {
-    if (operation || !activeRoute() || button.matches(disabled)) return;
+    if (operation !== undefined || !activeRoute() || button.matches(disabled))
+      return;
     refreshActions(item);
-    if (button.hidden) return;
+    if (isHidden(button)) return;
     const trigger = item.element.querySelector(triggerSelector);
     if (
       !(trigger instanceof HTMLElement) ||
-      trigger.closest(disabled) ||
-      openMenus().length
+      trigger.closest(disabled) !== null ||
+      openMenus().length > 0
     ) {
       unavailable(button);
       return;
@@ -674,7 +712,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       if (
         !event.isTrusted ||
         (event.target instanceof Element &&
-          event.target.closest(".ytt-feedback .ytt-action"))
+          event.target.closest(".ytt-feedback .ytt-action") !== null)
       )
         return;
       cancelOperation();
@@ -692,7 +730,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       marker = undefined;
       const surface = maskedSurface;
       maskedSurface = undefined;
-      if (!surface) return;
+      if (surface === undefined) return;
       if (closing) await waitForMenuClose(surface);
       surface.removeAttribute(menuMask);
     }
@@ -707,6 +745,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       trigger.click();
       const legacy = openedLegacyMenu(trigger, current.route);
       const { signal } = controller;
+      const wasCancelled = () => signal.aborted;
       const ownership = (menu: Element) =>
         menuOwner(menu, current, identity) ??
         (menu === legacy ? "anchor" : undefined);
@@ -717,15 +756,19 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         });
       function selectedEntry(menu: Element): HTMLElement | undefined {
         const owner = ownership(menu);
-        const entry = feedbackRows(menu, titles, item.anchor).get(action)?.control;
-        if (!entry || owner === "conflict" || !owner) return;
+        const entry = feedbackRows(menu, titles, item.anchor).get(
+          action,
+        )?.control;
+        if (entry === undefined || owner === "conflict" || owner === undefined)
+          return;
         if (owner === "anchor") return entry;
         const row = entry.closest(nativeRow) ?? entry;
         const token = feedbackToken(read(row, "data"));
         if (
-          token
+          token !== undefined
             ? identity.tokens.has(token)
-            : identity.marker && row.matches(identity.marker.selector)
+            : identity.marker !== undefined &&
+              row.matches(identity.marker.selector)
         )
           return entry;
         return undefined;
@@ -738,22 +781,28 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       maskedSurface = surface;
       const samePage = sameRoute(current.route, popup);
       const stillValid = validTarget(current);
-      if (!samePage || !stillValid || signal.aborted) {
-        if (popup && samePage && !stillValid && ownedMenus().includes(popup))
+      if (!samePage || !stillValid || wasCancelled()) {
+        if (
+          popup !== undefined &&
+          samePage &&
+          !stillValid &&
+          ownedMenus().includes(popup)
+        )
           closeOwned(popup);
         return;
       }
       refreshActions(item);
-      const owned = popup ? ownedMenus() : [];
-      if (popup && (owned.length !== 1 || owned[0] !== popup)) return;
+      const owned = popup !== undefined ? ownedMenus() : [];
+      if (popup !== undefined && (owned.length !== 1 || owned[0] !== popup))
+        return;
       if (
-        button.hidden ||
-        !entry ||
-        !popup ||
+        isHidden(button) ||
+        entry === undefined ||
+        popup === undefined ||
         selectedEntry(popup) !== entry
       ) {
-        if (popup) closeOwned(popup);
-        if (!button.hidden) unavailable(button);
+        if (popup !== undefined) closeOwned(popup);
+        if (!isHidden(button)) unavailable(button);
         return;
       }
       closing = true;
@@ -761,10 +810,10 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
       entry.click();
       await releaseMenu();
       if (action === "watchLater") return;
-      if (signal.aborted || !validTarget(current)) return;
+      if (wasCancelled() || !validTarget(current)) return;
       await waitForFeedbackResult(signal);
       if (
-        !signal.aborted &&
+        !wasCancelled() &&
         sameRoute(current.route, popup) &&
         validTarget(current)
       )
@@ -779,7 +828,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
   function checkMutations(records: MutationRecord[]): void {
     const pending = operation;
     if (
-      pending &&
+      pending !== undefined &&
       !pending.controller.signal.aborted &&
       (!validTarget(pending) ||
         records.some(
@@ -798,7 +847,8 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
   }
 
   function checkRoute(): void {
-    if (operation && !sameRoute(operation.route)) cancelOperation();
+    if (operation !== undefined && !sameRoute(operation.route))
+      cancelOperation();
   }
 
   return { run, checkMutations, checkRoute, cancel: cancelOperation };

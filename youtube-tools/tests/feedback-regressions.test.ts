@@ -42,14 +42,15 @@ async function feedback(
   const manager =
     host === "m.youtube.com" ? "ytm-page-manager" : "ytd-page-manager";
   const cards = options.cards ?? alpha;
-  const content = options.related ? `<div id="related">${cards}</div>` : cards;
+  const content =
+    options.related === true ? `<div id="related">${cards}</div>` : cards;
   const html = `<${app}><${manager}>${content}</${manager}></${app}>`;
   const menu = options.menu ?? {};
   await withFixture(
     {
       host,
       html,
-      path: options.related ? "/watch?v=fixture0009" : "/",
+      path: options.related === true ? "/watch?v=fixture0009" : "/",
       language: options.language ?? "en-US",
       direction: options.direction ?? "ltr",
       prepare: (fixture) => options.prepare?.(fixture),
@@ -92,7 +93,7 @@ function registerIcons(fixture: Fixture): void {
               : icon === "yt-icons:remove"
                 ? "M6 3L1 8"
                 : undefined;
-        if (path)
+        if (path !== undefined)
           this.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
       }
     },
@@ -320,7 +321,7 @@ void test("desktop Watch Later follows a reused card only inside Related", () =>
       assert.equal(fixture.document.querySelector(clock), null);
       fixture.element("#related").append(card);
       await fixture.settle();
-      assert.ok(fixture.document.querySelector(clock));
+      assert.ok(fixture.document.querySelector(clock) !== null);
       fixture.element("ytd-page-manager").append(card);
       await fixture.settle();
       assert.equal(fixture.document.querySelector(clock), null);
@@ -442,7 +443,7 @@ void test("Related replaces only the confirmed Watch Later clock and blocks dupl
     async (fixture) => {
       const target = fixture.element("#alpha");
       const clock = buttonPaths(fixture)[0];
-      assert.ok(clock);
+      assert.ok(clock != null && clock !== "");
       const button = await saveRelated(fixture);
       reportPlaylistState(fixture, "GATP_WL_fixture0002", true);
       reportPlaylistState(fixture, "GATP_PL_fixture0001", true);
@@ -453,7 +454,7 @@ void test("Related replaces only the confirmed Watch Later clock and blocks dupl
       fixture.signal(button, "pointerover");
       await fixture.settle();
       assert.equal(button.getAttribute("aria-pressed"), "true");
-      assert.ok(buttonPaths(fixture)[0]);
+      assert.ok((buttonPaths(fixture)[0]?.length ?? 0) > 0);
       assert.notEqual(buttonPaths(fixture)[0], clock);
       button.click();
       button.dispatchEvent(
@@ -537,7 +538,9 @@ void test("a recycled card loses Watch Later when the menu still targets the old
     "www.youtube.com",
     async (fixture) => {
       const selector = actionSelector("alpha", "Save to Watch later");
-      assert.ok(fixture.document.querySelector(selector + ":not([hidden])"));
+      assert.ok(
+        fixture.document.querySelector(selector + ":not([hidden])") !== null,
+      );
       fixture.element("#alpha a").setAttribute("href", "/watch?v=fixture0002");
       await fixture.settle();
       assert.equal(
@@ -636,7 +639,7 @@ void test("a narrow card keeps both feedback actions and restores the clock when
       const image = fixture.element("#alpha a");
       const shown = () =>
         [...fixture.document.querySelectorAll("#alpha .ytt-action")]
-          .filter((b) => b.getClientRects().length)
+          .filter((b) => b.getClientRects().length > 0)
           .map((b) => b.getAttribute("aria-label"));
       await fixture.settle();
       assert.deepEqual(shown(), [interest, channel]);
@@ -721,7 +724,7 @@ void test("desktop uses current YouTube icons before any menu opens and leaves t
       assert.deepEqual(buttonPaths(fixture), ["M1 3L6 8", "M6 3L1 8"]);
       assert.equal(fixture.element("#alpha").dataset["menuOpens"], undefined);
       const svg = button.querySelector("svg");
-      assert.ok(svg);
+      assert.ok(svg !== null);
       assert.ok(
         ["none", "rgba(0, 0, 0, 0)"].includes(
           fixture.window.getComputedStyle(svg).stroke,
@@ -756,13 +759,14 @@ void test("mobile renders both feedback icons once before any menu opens", async
     },
     {
       cards: alpha + beta,
-      prepare: (fixture) =>
+      prepare: (fixture) => {
         registerMobileIcons(fixture, (name) => {
           requests.push(name);
           if (name === "hide") return Promise.resolve(paintIcon("M1 3L6 8"));
           if (name === "dismissal") return paintIcon("M6 3L1 8");
           return paintIcon("M5 5L8 9");
-        }),
+        });
+      },
     },
   );
 });
@@ -781,7 +785,7 @@ void test("mobile retries only missing icons after a cold start without opening 
     },
     {
       cards: alpha + beta,
-      prepare: (fixture) =>
+      prepare: (fixture) => {
         registerMobileIcons(fixture, (name) => {
           const first = !requests.includes(name);
           requests.push(name);
@@ -791,7 +795,8 @@ void test("mobile retries only missing icons after a cold start without opening 
               target.append(fixture.document.createElement("div"));
             });
           return Promise.resolve(paintIcon("M1 3L6 8"));
-        }),
+        });
+      },
     },
   );
 });
@@ -877,11 +882,12 @@ void test("mobile bounds retries for a failed icon and stops on a native menu ma
       menu: {
         rows: [{ key: "interest", label: interest, icon: interestIcon }],
       },
-      prepare: (fixture) =>
+      prepare: (fixture) => {
         registerMobileIcons(fixture, (name) => {
           requests.push(name);
           return Promise.reject(new Error("Unavailable"));
-        }),
+        });
+      },
     },
   );
 });
@@ -902,19 +908,20 @@ void test("mobile gives a stuck renderer a deadline and ignores its stale result
       t.mock.timers.tick(10000);
       await fixture.settle();
       assert.deepEqual(buttonPaths(fixture), ["M1 3L6 8", "M6 3L1 8"]);
-      assert.ok(release);
+      assert.ok(release !== undefined);
       release(paintIcon("M1 1L4 5"));
       await fixture.settle();
       assert.deepEqual(buttonPaths(fixture), ["M1 3L6 8", "M6 3L1 8"]);
     },
     {
-      prepare: (fixture) =>
+      prepare: (fixture) => {
         registerMobileIcons(fixture, (name) => {
           if (name === "dismissal") return paintIcon("M6 3L1 8");
           if (!first) return paintIcon("M1 3L6 8");
           first = false;
           return stuck;
-        }),
+        });
+      },
     },
   );
 });
@@ -929,12 +936,13 @@ void test("mobile keeps a successful icon when the other renderer rejects and fa
       assert.deepEqual(buttonPaths(fixture), [interestIcon, "M6 3L1 8"]);
     },
     {
-      prepare: (fixture) =>
+      prepare: (fixture) => {
         registerMobileIcons(fixture, (name) =>
           name === "hide"
             ? Promise.reject(new Error("Icon unavailable"))
             : paintIcon("M6 3L1 8"),
-        ),
+        );
+      },
     },
   ));
 
@@ -950,7 +958,7 @@ void test("mobile ignores an icon that resolves after the app was removed", asyn
       assert.deepEqual(buttonPaths(fixture), [null, "M6 3L1 8"]);
       fixture.element("ytm-app").remove();
       await fixture.settle();
-      assert.ok(resolveIcon);
+      assert.ok(resolveIcon !== undefined);
       resolveIcon((target) => {
         paints++;
         paintIcon("M1 3L6 8")(target);
@@ -959,10 +967,11 @@ void test("mobile ignores an icon that resolves after the app was removed", asyn
       assert.equal(paints, 0);
     },
     {
-      prepare: (fixture) =>
+      prepare: (fixture) => {
         registerMobileIcons(fixture, (name) =>
           name === "hide" ? pending : paintIcon("M6 3L1 8"),
-        ),
+        );
+      },
     },
   );
 });
@@ -1042,7 +1051,7 @@ void test("an incomplete native path leaves readable feedback until the shape fi
       const shape = fixture.document.querySelector(
         '[role="menuitem"] svg path',
       );
-      assert.ok(shape);
+      assert.ok(shape !== null);
       shape.setAttribute("d", "M0 0");
       await fixture.settle();
       assert.equal(button.textContent, interest);
@@ -1247,7 +1256,7 @@ async function action(
   const selector = actionSelector(id, label);
   await fixture.until(() => {
     const button = fixture.document.querySelector(selector);
-    return button && !button.closest("[hidden]");
+    return button !== null && button.closest("[hidden]") === null;
   });
   return fixture.element(selector);
 }
@@ -1290,7 +1299,7 @@ for (const host of hosts) {
         await fixture.settle();
         const menu = fixture.element("[data-owner='alpha']");
         const surface = menu.parentElement;
-        assert.ok(surface?.isConnected);
+        assert.ok(surface?.isConnected === true);
         assert.equal(fixture.window.getComputedStyle(surface).opacity, "0");
         const undo = fixture.element("#alpha button");
         assert.equal(undo.textContent, "Undo");
@@ -1298,14 +1307,21 @@ for (const host of hosts) {
 
         fixture.signal(card, "fixture-complete-native-close");
         await fixture.until(
-          () => !surface.isConnected && !surface.hasAttribute("data-ytt-feedback-menu"),
+          () =>
+            !surface.isConnected &&
+            !surface.hasAttribute("data-ytt-feedback-menu"),
         );
         undo.click();
         await action(fixture, "alpha", interest);
         fixture.element("#alpha .fixture-trigger").click();
-        const openedManually = fixture.element("[data-owner='alpha']").parentElement;
-        assert.ok(openedManually);
-        assert.notEqual(fixture.window.getComputedStyle(openedManually).opacity, "0");
+        const openedManually = fixture.element(
+          "[data-owner='alpha']",
+        ).parentElement;
+        assert.ok(openedManually !== null);
+        assert.notEqual(
+          fixture.window.getComputedStyle(openedManually).opacity,
+          "0",
+        );
       },
       { menu: { deferredClose: true } },
     ));
@@ -1332,7 +1348,7 @@ for (const host of hosts) {
         const card = fixture.element("#alpha");
         const anchor = fixture.element("#alpha a");
         const original = anchor.getAttribute("href");
-        assert.ok(original);
+        assert.ok(original !== null && original !== "");
         (await action(fixture, "alpha", interest)).click();
         anchor.setAttribute("href", "/watch?v=fixture0003");
         anchor.setAttribute("href", original);
@@ -1416,12 +1432,16 @@ for (const host of hosts) {
     ));
 
   for (const locale of translations) {
-    void test(`${host} labels quick actions in ${locale.language || "the default language"}`, () =>
+    void test(`${host} labels quick actions in ${locale.language === "" ? "the default language" : locale.language}`, () =>
       feedback(
         host,
         async (fixture) => {
-          assert.ok(await action(fixture, "alpha", locale.interest));
-          assert.ok(await action(fixture, "alpha", locale.channel));
+          assert.ok(
+            (await action(fixture, "alpha", locale.interest)).isConnected,
+          );
+          assert.ok(
+            (await action(fixture, "alpha", locale.channel)).isConnected,
+          );
         },
         { language: locale.language },
       ));
@@ -1495,7 +1515,7 @@ void test("preview cards hide all actions over details and restore feedback only
       }
       const overlay = fixture.document.createElement(overlayTag);
       anchor.append(overlay);
-      await fixture.until(() => !panel.hidden);
+      await fixture.until(() => panel.hidden === false);
       assert.deepEqual(actionLabels(panel), [interest, channel]);
       overlay.remove();
       await fixture.until(() => panel.hidden);
@@ -1540,7 +1560,7 @@ void test("desktop feedback remains visible as the pointer moves within a card",
     const style = Array.from(fixture.document.querySelectorAll("style")).find(
       (element) => element.textContent.includes(".ytt-feedback-card"),
     );
-    assert.ok(style);
+    assert.ok(style !== undefined);
     style.textContent = style.textContent.replaceAll(
       ":hover",
       "[data-fixture-hover]",
@@ -1558,9 +1578,17 @@ void test("desktop feedback remains visible as the pointer moves within a card",
     nativeActions.className =
       "ytThumbnailHoverOverlayToggleActionsViewModelHidden";
     thumbnail.append(nativeActions);
-    assert.equal(visibility(), "visible", "the pointer is over the card details");
+    assert.equal(
+      visibility(),
+      "visible",
+      "the pointer is over the card details",
+    );
     thumbnail.dataset["fixtureHover"] = "";
-    assert.equal(visibility(), "hidden", "the native thumbnail overlay is gated");
+    assert.equal(
+      visibility(),
+      "hidden",
+      "the native thumbnail overlay is gated",
+    );
     delete thumbnail.dataset["fixtureHover"];
     delete card.dataset["fixtureHover"];
     assert.equal(visibility(), "hidden");
@@ -1593,13 +1621,21 @@ void test("a throwing inline menu getter leaves the owned native action usable",
       const target = fixture.element("#alpha");
       (await action(fixture, "alpha", interest)).click();
       await fixture.settle();
-      assert.equal(target.dataset["selection"], "interest:/watch?v=fixture0001");
+      assert.equal(
+        target.dataset["selection"],
+        "interest:/watch?v=fixture0001",
+      );
       assert.equal(target.dataset["nativeClicks"], "1");
     },
     {
       menu: {
         rows: [
-          { key: "interest", label: interest, icon: interestIcon, modelIcon: "HIDE" },
+          {
+            key: "interest",
+            label: interest,
+            icon: interestIcon,
+            modelIcon: "HIDE",
+          },
         ],
       },
     },
@@ -1611,7 +1647,7 @@ void test("inline feedback updates when a native menu is replaced", () =>
     await fixture.evaluate((source) => {
       const set: unknown = eval(`(${source})`);
       const item = document.querySelector("#alpha");
-      if (typeof set !== "function" || !item)
+      if (typeof set !== "function" || item === null)
         throw new Error("Missing fixture menu");
       Reflect.apply(set, null, [
         item,
@@ -1623,7 +1659,9 @@ void test("inline feedback updates when a native menu is replaced", () =>
     await fixture.until(
       () => !fixture.visible(actionSelector("alpha", channel)),
     );
-    assert.ok(await action(fixture, "alpha", inlineInterest.label));
+    assert.ok(
+      (await action(fixture, "alpha", inlineInterest.label)).isConnected,
+    );
     assert.equal(
       fixture.visible(actionSelector("alpha", inlineChannel.label)),
       false,

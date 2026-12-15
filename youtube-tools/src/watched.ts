@@ -26,7 +26,7 @@ function scope(): string | undefined {
       : /^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)(?:\/|$)/.test(path)
         ? "channels"
         : undefined;
-  return type
+  return type !== undefined
     ? mobile
       ? browse
       : `${browse}[page-subtype="${type}"]`
@@ -80,7 +80,9 @@ export function watched(): void {
           views.disconnect();
         }
       }
-      const found = new Set(view ? root.querySelectorAll(view) : []);
+      const found = new Set(
+        view !== undefined ? root.querySelectorAll(view) : [],
+      );
       if (
         found.size === active.size &&
         [...found].every((node) => active.has(node))
@@ -112,7 +114,7 @@ export function watched(): void {
             [...record.addedNodes].some(
               (node) =>
                 node instanceof Element &&
-                (node.matches(browse) || node.querySelector(browse)),
+                (node.matches(browse) || node.querySelector(browse) !== null),
             ),
         )
       )

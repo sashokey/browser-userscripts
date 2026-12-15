@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { followPlainLyrics, renderLyrics, styleLyrics } from "../src/music-lyrics-view.ts";
+import {
+  followPlainLyrics,
+  renderLyrics,
+  styleLyrics,
+} from "../src/music-lyrics-view.ts";
 
 class RowAnimation {
   playState: AnimationPlayState = "running";
@@ -58,14 +62,17 @@ class Element extends EventTarget {
 
   readonly tag: string;
 
-  animate(keyframes: Keyframe[], options: KeyframeAnimationOptions): RowAnimation {
+  animate(
+    keyframes: Keyframe[],
+    options: KeyframeAnimationOptions,
+  ): RowAnimation {
     const animation = new RowAnimation(keyframes, options);
     this.animations.push(animation);
     return animation;
   }
 
   get offsetTop(): number {
-    if (!this.parent) return 0;
+    if (this.parent === undefined) return 0;
     return (
       parseFloat(this.parent.style.paddingBlockStart) +
       this.parent.children.indexOf(this) * 44
@@ -89,7 +96,7 @@ class Element extends EventTarget {
 
   remove(): void {
     const parent = this.parent;
-    if (!parent) return;
+    if (parent === undefined) return;
     parent.children.splice(parent.children.indexOf(this), 1);
     this.parent = undefined;
   }
@@ -102,7 +109,9 @@ class Element extends EventTarget {
 
   querySelectorAll(selector: string): Element[] {
     return selector.endsWith(" .description")
-      ? this.nativeShelf?.children.filter((child) => child.className === "description") ?? []
+      ? (this.nativeShelf?.children.filter(
+          (child) => child.className === "description",
+        ) ?? [])
       : [];
   }
 
@@ -142,19 +151,28 @@ void test("anchors the first visible plain lyric to the synced line position and
   hidden.hidden = true;
   const text = new Element("yt-formatted-string");
   text.className = "description";
-  text.getBoundingClientRect = () => ({
-    top: 16 + (parseFloat(panel.style.getPropertyValue(spacing)) || 0) - panel.scrollTop,
-  });
+  text.getBoundingClientRect = () => {
+    const leading = parseFloat(panel.style.getPropertyValue(spacing));
+    return {
+      top: 16 + (Number.isNaN(leading) ? 0 : leading) - panel.scrollTop,
+    };
+  };
   shelf.append(hidden, text);
   video.duration = 200;
 
   Reflect.apply(followPlainLyrics, null, [panel, video, signal]);
   assert.equal(panel.style.getPropertyValue(spacing), "56px");
-  assert.equal(text.getBoundingClientRect().top + 12, 0.42 * panel.clientHeight);
+  assert.equal(
+    text.getBoundingClientRect().top + 12,
+    0.42 * panel.clientHeight,
+  );
   panel.clientHeight = 300;
   notifyResize();
   assert.equal(panel.style.getPropertyValue(spacing), "98px");
-  assert.equal(text.getBoundingClientRect().top + 12, 0.42 * panel.clientHeight);
+  assert.equal(
+    text.getBoundingClientRect().top + 12,
+    0.42 * panel.clientHeight,
+  );
   end();
   assert.equal(panel.style.getPropertyValue(spacing), "");
 });
@@ -164,7 +182,9 @@ void test("preserves fractional plain lyrics movement even when the scroller rou
   let pixel = 0;
   Object.defineProperty(panel, "scrollTop", {
     get: () => pixel,
-    set: (value: number) => { pixel = Math.floor(value); },
+    set: (value: number) => {
+      pixel = Math.floor(value);
+    },
   });
   panel.scrollHeight = 400;
   video.duration = 200;
@@ -189,8 +209,9 @@ void test("highlights one complete line at a time through playback, buffering an
   const { panel, video, signal, tickFrame } = fixture(context, false);
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
   const rows = panel.children[0]?.children[0]?.children;
-  assert.ok(rows);
-  const active = () => rows.filter((row) => row.attributes.get("aria-current") === "true");
+  assert.ok(rows !== undefined);
+  const active = () =>
+    rows.filter((row) => row.attributes.get("aria-current") === "true");
   video.paused = false;
   video.dispatchEvent(new Event("playing"));
   video.currentTime = 0.6;
@@ -214,8 +235,14 @@ void test("highlights one complete line at a time through playback, buffering an
 void test("hides the plain lyrics scrollbar and animates desktop hover on inactive seekable lines", (context) => {
   const { styles } = fixture(context);
   styleLyrics();
-  assert.match(styles.join(""), /ytmusic-tab-renderer\[data-youtube-tools-plain-lyrics\][^{]*\{[^}]*scrollbar-width:none/);
-  assert.match(styles.join(""), /@media\s*\(hover:hover\)\s*\{\s*\.youtube-tools-lyrics-lines > button:not\(\[aria-current=true\]\):hover\s*\{[^}]*color:#b9b9b9/);
+  assert.match(
+    styles.join(""),
+    /ytmusic-tab-renderer\[data-youtube-tools-plain-lyrics\][^{]*\{[^}]*scrollbar-width:none/,
+  );
+  assert.match(
+    styles.join(""),
+    /@media\s*\(hover:hover\)\s*\{\s*\.youtube-tools-lyrics-lines > button:not\(\[aria-current=true\]\):hover\s*\{[^}]*color:#b9b9b9/,
+  );
   assert.match(styles.join(""), /transition:color 240ms ease-out/);
 });
 
@@ -224,7 +251,7 @@ void test("stages the visible lines behind the new active line and cancels the m
   Reflect.apply(renderLyrics, null, [panel, video, transitionLyrics, signal]);
   const view = panel.children[0];
   const rows = view?.children[0]?.children;
-  assert.ok(view && rows);
+  assert.ok(view !== undefined && rows !== undefined);
   video.currentTime = 1.2;
   video.paused = false;
   video.dispatchEvent(new Event("playing"));
@@ -232,13 +259,13 @@ void test("stages the visible lines behind the new active line and cancels the m
   tickFrame();
 
   assert.equal(rows[1]?.attributes.get("aria-current"), "true");
-  assert.equal(rows[1]?.animations.length, 0);
+  assert.equal(rows[1].animations.length, 0);
   const first = rows[2]?.animations[0];
   const second = rows[3]?.animations[0];
-  assert.ok(first && second);
+  assert.ok(first !== undefined && second !== undefined);
   assert.equal(first.options.duration, 340);
   assert.equal(first.keyframes[1]?.offset, 0.45);
-  assert.equal(first.keyframes[1]?.["translate"], "0px 4.4px");
+  assert.equal(first.keyframes[1]["translate"], "0px 4.4px");
   assert.equal(second.keyframes[1]?.["translate"], "0px 8.8px");
   assert.equal(first.keyframes.at(-1)?.["translate"], "0px 0px");
 
@@ -248,10 +275,13 @@ void test("stages the visible lines behind the new active line and cancels the m
 });
 
 void test("keeps the stagger out of seeks and cancels it when Reduce Motion becomes active", (context) => {
-  const { panel, video, signal, tickFrame, motionPreference } = fixture(context, false);
+  const { panel, video, signal, tickFrame, motionPreference } = fixture(
+    context,
+    false,
+  );
   Reflect.apply(renderLyrics, null, [panel, video, transitionLyrics, signal]);
   const rows = panel.children[0]?.children[0]?.children;
-  assert.ok(rows);
+  assert.ok(rows !== undefined);
   video.currentTime = 1.2;
   video.paused = false;
   video.dispatchEvent(new Event("playing"));
@@ -269,8 +299,8 @@ void test("keeps the stagger out of seeks and cancels it when Reduce Motion beco
   video.dispatchEvent(new Event("seeked"));
   video.currentTime = 1.25;
   tickFrame();
-  const animation = rows[2]?.animations[0];
-  assert.ok(animation);
+  const animation = rows[2].animations[0];
+  assert.ok(animation !== undefined);
   motionPreference.matches = true;
   motionPreference.dispatchEvent(new Event("change"));
   assert.equal(animation.playState, "idle");
@@ -279,19 +309,24 @@ void test("keeps the stagger out of seeks and cancels it when Reduce Motion beco
 
 void test("counts down a three-second instrumental gap without treating overlapping lines as silence", (context) => {
   const { panel, video, signal } = fixture(context, false);
-  Reflect.apply(renderLyrics, null, [panel, video, [
-    { text: "First", start: 0, end: 5000 },
-    { text: "Overlapping", start: 1000, end: 2000 },
-    { text: "Before the gap", start: 5200, end: 6000 },
-    { text: "After the gap", start: 9000, end: 10000 },
-  ], signal]);
+  Reflect.apply(renderLyrics, null, [
+    panel,
+    video,
+    [
+      { text: "First", start: 0, end: 5000 },
+      { text: "Overlapping", start: 1000, end: 2000 },
+      { text: "Before the gap", start: 5200, end: 6000 },
+      { text: "After the gap", start: 9000, end: 10000 },
+    ],
+    signal,
+  ]);
   const list = panel.children[0]?.children[0];
-  const counters = list?.children.filter((child) =>
-    child.className === "youtube-tools-lyrics-instrumental"
+  const counters = list?.children.filter(
+    (child) => child.className === "youtube-tools-lyrics-instrumental",
   );
   assert.equal(counters?.length, 1);
-  const counter = counters?.[0];
-  assert.ok(counter);
+  const counter = counters[0];
+  assert.ok(counter !== undefined);
   assert.equal(counter.hidden, true);
   video.currentTime = 6;
   video.dispatchEvent(new Event("seeked"));
@@ -300,7 +335,10 @@ void test("counts down a three-second instrumental gap without treating overlapp
   video.currentTime = 8.25;
   video.dispatchEvent(new Event("timeupdate"));
   assert.equal(counter.textContent, "♪ 0:01");
-  assert.equal(counter.style.getPropertyValue("--youtube-tools-lyrics-progress"), "75%");
+  assert.equal(
+    counter.style.getPropertyValue("--youtube-tools-lyrics-progress"),
+    "75%",
+  );
   video.currentTime = 9;
   video.dispatchEvent(new Event("seeked"));
   assert.equal(counter.hidden, true);
@@ -382,7 +420,7 @@ void test("the source follows the lyrics and selecting a row seeks without resum
   const view = panel.children[0];
   const list = view?.children[0];
   const row = list?.children[1];
-  assert.ok(view && list && row);
+  assert.ok(view !== undefined && list !== undefined && row !== undefined);
   assert.deepEqual(
     view.children.map((element) => element.tag),
     ["div", "div"],
@@ -401,7 +439,7 @@ void test("the source footer follows late changes to the native attribution", (c
   source.textContent = "";
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
   const view = panel.children[0];
-  assert.ok(view);
+  assert.ok(view !== undefined);
   assert.equal(view.children.length, 1);
   source.textContent = "Source: Late attribution";
   notifySource();
@@ -423,7 +461,7 @@ void test("keyboard activation consumes the player shortcut and seeks to the foc
   const { panel, video, signal, browserWindow } = fixture(context);
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
   const focused = panel.children[0]?.children[0]?.children[1];
-  assert.ok(focused);
+  assert.ok(focused !== undefined);
   const event = new Event("keydown", { cancelable: true });
   Object.defineProperties(event, {
     target: { value: focused },
@@ -440,7 +478,7 @@ void test("manual scrolling postpones following until two seconds after the last
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
   const view = panel.children[0];
   const last = view?.children[0]?.children[2];
-  assert.ok(view && last);
+  assert.ok(view !== undefined && last !== undefined);
   view.dispatchEvent(new Event("wheel"));
   view.scrollTop = 24;
   view.dispatchEvent(new Event("scroll"));
@@ -461,7 +499,7 @@ void test("closing the lyrics cancels the pending return to the active row", (co
   const { panel, video, signal, end } = fixture(context);
   Reflect.apply(renderLyrics, null, [panel, video, lyrics, signal]);
   const view = panel.children[0];
-  assert.ok(view);
+  assert.ok(view !== undefined);
   view.scrollTop = 26;
   view.dispatchEvent(new Event("scroll"));
   end();
@@ -491,7 +529,9 @@ function fixture(context: TestContext, reducedMotion = true) {
   let resize: (() => void) | undefined;
   let frameId = 0;
   const frames = new Map<number, FrameRequestCallback>();
-  const motionPreference = Object.assign(new EventTarget(), { matches: reducedMotion });
+  const motionPreference = Object.assign(new EventTarget(), {
+    matches: reducedMotion,
+  });
   const browserWindow = Object.assign(new EventTarget(), {
     setTimeout,
     clearTimeout,

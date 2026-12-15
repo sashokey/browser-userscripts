@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const artifact = process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
+const artifact =
+  process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
 const code = await readFile(new URL(`../${artifact}`, import.meta.url), "utf8");
 
 class Element extends EventTarget {
@@ -59,7 +60,7 @@ class Element extends EventTarget {
   }
   after(item: Element): void {
     item.remove();
-    if (!this.parentElement) return;
+    if (this.parentElement === null) return;
     this.parentElement.children.splice(
       this.parentElement.children.indexOf(this) + 1,
       0,
@@ -69,7 +70,7 @@ class Element extends EventTarget {
   }
   remove(): void {
     const parent = this.parentElement;
-    if (!parent) return;
+    if (parent === null) return;
     parent.children.splice(parent.children.indexOf(this), 1);
     this.parentElement = null;
   }
@@ -100,7 +101,9 @@ function open(
     ? {
         addEventListener: (
           ...args: Parameters<EventTarget["addEventListener"]>
-        ) => nativeWindow.addEventListener(...args),
+        ) => {
+          nativeWindow.addEventListener(...args);
+        },
         setTimeout,
         clearTimeout,
       }
@@ -143,7 +146,9 @@ function open(
       key: string,
       callback: (key: string, before: unknown, after: unknown) => void,
     ) {
-      changes.set(key, (before, after) => callback(key, before, after));
+      changes.set(key, (before, after) => {
+        callback(key, before, after);
+      });
     },
   });
   return { root, location, window: nativeWindow, changes };
@@ -153,7 +158,9 @@ void test("mobile preferences follow the visible settings pane past a retained h
   const old = new Element("ytm-settings");
   old.shown = false;
   const current = new Element("ytm-settings");
-  open("m.youtube.com", "/select_site", (root) => root.append(old, current));
+  open("m.youtube.com", "/select_site", (root) => {
+    root.append(old, current);
+  });
   assert.equal(old.querySelectorAll(".ytt-setting").length, 0);
   assert.equal(current.querySelectorAll(".ytt-setting").length, 2);
 });
@@ -182,9 +189,9 @@ void test("a native row getter failure leaves desktop settings and watched filte
 
 void test("cached Home filtering responds to desktop navigation dispatched on window", () => {
   const home = new Element("ytd-browse");
-  const page = open("www.youtube.com", "/watch?v=aKydtOXW8mI", (root) =>
-    root.append(home),
-  );
+  const page = open("www.youtube.com", "/watch?v=aKydtOXW8mI", (root) => {
+    root.append(home);
+  });
   assert.equal(home.attributes.has("data-ytt-filter"), false);
   page.location.pathname = "/";
   page.window.dispatchEvent(new Event("yt-navigate-finish"));
@@ -196,7 +203,9 @@ void test("cached Home is filtered when Violentmonkey forwards a window-targeted
   const page = open(
     "www.youtube.com",
     "/watch?v=aKydtOXW8mI",
-    (root) => root.append(home),
+    (root) => {
+      root.append(home);
+    },
     true,
   );
   page.location.pathname = "/";
@@ -206,9 +215,11 @@ void test("cached Home is filtered when Violentmonkey forwards a window-targeted
 
 void test("removing Show watched restores the default filtering in the open tab", () => {
   const home = new Element("ytd-browse");
-  const page = open("www.youtube.com", "/", (root) => root.append(home));
+  const page = open("www.youtube.com", "/", (root) => {
+    root.append(home);
+  });
   const changed = page.changes.get("showWatched");
-  assert.ok(changed);
+  assert.ok(changed !== undefined);
   changed(false, true);
   assert.equal(home.attributes.has("data-ytt-filter"), false);
   changed(true, undefined);

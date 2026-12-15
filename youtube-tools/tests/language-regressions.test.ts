@@ -9,7 +9,8 @@ void test("feedback recognizes the Spanish native channel action without an icon
     configurable: true,
   });
   t.after(() => {
-    if (descriptor) Reflect.defineProperty(globalThis, "document", descriptor);
+    if (descriptor !== undefined)
+      Reflect.defineProperty(globalThis, "document", descriptor);
     else Reflect.deleteProperty(globalThis, "document");
   });
   assert.ok(feedbackLabels("channel").includes("No recomendarme este canal"));

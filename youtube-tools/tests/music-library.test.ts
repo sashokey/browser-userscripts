@@ -15,10 +15,10 @@ function bookmark(saved: boolean, track: number) {
     defaultText: { runs: [{ text: "Сохранить в библиотеке" }] },
     toggledText: { runs: [{ text: "Удалить из библиотеки" }] },
     defaultServiceEndpoint: {
-      feedbackEndpoint: { feedbackToken: `add-${track}` },
+      feedbackEndpoint: { feedbackToken: `add-${String(track)}` },
     },
     toggledServiceEndpoint: {
-      feedbackEndpoint: { feedbackToken: `remove-${track}` },
+      feedbackEndpoint: { feedbackToken: `remove-${String(track)}` },
     },
   };
 }
@@ -39,7 +39,9 @@ class Element extends EventTarget {
     this.name = name;
   }
   get isConnected(): boolean {
-    return this.name === "ytmusic-app" || !!this.parentElement?.isConnected;
+    return (
+      this.name === "ytmusic-app" || this.parentElement?.isConnected === true
+    );
   }
   get firstElementChild(): Element | undefined {
     return this.children[0];
@@ -70,13 +72,14 @@ class Element extends EventTarget {
   insert(node: Element, offset: number): void {
     node.remove();
     const parent = this.parentElement;
-    if (!parent) return;
+    if (parent === null) return;
     parent.children.splice(parent.children.indexOf(this) + offset, 0, node);
     node.parentElement = parent;
   }
   remove(): void {
     const parent = this.parentElement;
-    if (parent) parent.children.splice(parent.children.indexOf(this), 1);
+    if (parent !== null)
+      parent.children.splice(parent.children.indexOf(this), 1);
     this.parentElement = null;
   }
   setAttribute(name: string, value: string): void {
@@ -169,7 +172,7 @@ function openMusic(mobile: boolean, saved: boolean | undefined) {
       : "ytmusic-menu-renderer",
   );
   const menuPrototype: unknown = Object.create(Reflect.getPrototypeOf(menu));
-  assert.ok(menuPrototype && typeof menuPrototype === "object");
+  assert.ok(menuPrototype !== null && typeof menuPrototype === "object");
   let menuData: unknown;
   Object.defineProperty(menuPrototype, "data", {
     get: () => menuData,
@@ -192,7 +195,7 @@ function openMusic(mobile: boolean, saved: boolean | undefined) {
   function changeTrack(state: boolean | undefined): void {
     track++;
     const model = state === undefined ? undefined : bookmark(state, track);
-    if (model) modelTracks.set(model, track);
+    if (model !== undefined) modelTracks.set(model, track);
     if (state !== undefined) library.set(track, state);
     menu.data = {
       items: [
@@ -279,7 +282,7 @@ for (const mobile of [false, true]) {
     player.changeTrack(true);
     await Promise.resolve();
     assert.equal(player.button(), button);
-    assert.equal(button?.getAttribute("aria-label"), "Удалить из библиотеки");
+    assert.equal(button.getAttribute("aria-label"), "Удалить из библиотеки");
     player.changeTrack(undefined);
     await Promise.resolve();
     assert.equal(player.button(), undefined);
@@ -288,7 +291,7 @@ for (const mobile of [false, true]) {
   void test(`Music attaches the library shortcut by the ${mobile ? "mobile title" : "desktop likes"}`, () => {
     const player = openMusic(mobile, false);
     const button = player.button();
-    assert.ok(button, "missing player library button");
+    assert.ok(button !== undefined, "missing player library button");
     assert.equal(
       player.row.children[player.row.children.indexOf(player.anchor) + 1],
       button,
@@ -296,7 +299,7 @@ for (const mobile of [false, true]) {
     assert.equal(button.getAttribute("aria-label"), "Сохранить в библиотеке");
     const icon = button.firstElementChild?.firstElementChild;
     const outline = icon?.getAttribute("d");
-    assert.ok(outline);
+    assert.ok(outline != null && outline !== "");
 
     button.click();
     assert.equal(button.getAttribute("aria-label"), "Удалить из библиотеки");

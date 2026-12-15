@@ -28,7 +28,11 @@ export function feedbackIcons(
 
   pending.addEventListener(
     "abort",
-    () => timers.forEach((_, action) => clearTimer(action)),
+    () => {
+      timers.forEach((_, action) => {
+        clearTimer(action);
+      });
+    },
     { once: true },
   );
 
@@ -36,9 +40,14 @@ export function feedbackIcons(
     if (pending.aborted || paths.has(action)) return;
     const shapes = source.querySelectorAll("svg path");
     const shape = shapes[0];
-    if (shapes.length !== 1 || !shape) return;
+    if (shapes.length !== 1 || shape === undefined) return;
     const path = shape.getAttribute("d")?.trim();
-    if (!path || !/^[Mm]/.test(path) || !/[aAcChHlLqQsStTvV]/.test(path))
+    if (
+      path === undefined ||
+      path === "" ||
+      !/^[Mm]/.test(path) ||
+      !/[aAcChHlLqQsStTvV]/.test(path)
+    )
       return;
     if (
       typeof SVGPathElement !== "undefined" &&
@@ -70,7 +79,9 @@ export function feedbackIcons(
       if (delay !== undefined)
         timers.set(
           action,
-          window.setTimeout(() => loadMobileIcon(action, attempt + 1), delay),
+          window.setTimeout(() => {
+            loadMobileIcon(action, attempt + 1);
+          }, delay),
         );
     }
 
@@ -86,7 +97,10 @@ export function feedbackIcons(
 
     try {
       mobileRenderer ??= mobileIconRenderer();
-      if (!mobileRenderer) return retry();
+      if (mobileRenderer === undefined) {
+        retry();
+        return;
+      }
       void Promise.resolve(mobileRenderer(iconName)).then(draw).catch(retry);
     } catch {
       retry();
@@ -128,15 +142,21 @@ export function feedbackIcons(
   function render(action: Action): SVGSVGElement | undefined {
     if (!started) {
       started = true;
-      signal.addEventListener("abort", () => lifetime.abort(), {
-        once: true,
-        signal: pending,
-      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          lifetime.abort();
+        },
+        {
+          once: true,
+          signal: pending,
+        },
+      );
       if (!mobile) loadDesktopIcons();
       if (!pending.aborted) watchMenuIcons(pending, collect);
     }
     const path = paths.get(action);
-    if (path) return svg(path);
+    if (path !== undefined && path !== "") return svg(path);
     if (mobile && !pending.aborted && !requested.has(action)) {
       requested.add(action);
       loadMobileIcon(action);

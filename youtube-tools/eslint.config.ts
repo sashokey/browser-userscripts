@@ -1,9 +1,10 @@
+import { defineConfig } from "eslint/config";
 import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 
-export default tseslint.config({
+export default defineConfig({
   files: ["**/*.ts"],
-  extends: tseslint.configs.recommendedTypeChecked,
+  extends: tseslint.configs.strictTypeChecked,
   languageOptions: {
     parserOptions: {
       projectService: true,
@@ -15,6 +16,22 @@ export default tseslint.config({
     reportUnusedDisableDirectives: "error",
   },
   rules: {
+    "@typescript-eslint/strict-boolean-expressions": [
+      "error",
+      {
+        allowNumber: false,
+        allowString: false,
+        allowNullableObject: false,
+      },
+    ],
+    "@typescript-eslint/switch-exhaustiveness-check": [
+      "error",
+      {
+        requireDefaultForNonUnion: true,
+        allowDefaultCaseForExhaustiveSwitch: false,
+        considerDefaultExhaustiveForUnions: false,
+      },
+    ],
     "@typescript-eslint/no-explicit-any": "error",
     "@typescript-eslint/no-unsafe-assignment": "error",
     "@typescript-eslint/no-unsafe-argument": "error",

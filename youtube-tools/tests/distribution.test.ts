@@ -13,6 +13,6 @@ void test("the distributed userscript preserves the source metadata", async () =
   ]);
   const header = /^\/\/ ==UserScript==\r?\n[\s\S]*?^\/\/ ==\/UserScript==\r?$/m;
   const sourceHeader = source.match(header)?.[0];
-  assert.ok(sourceHeader);
+  assert.ok(sourceHeader !== undefined);
   assert.equal(distribution.match(header)?.[0], sourceHeader);
 });

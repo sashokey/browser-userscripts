@@ -67,3 +67,38 @@ void test("Music search keeps tracks and filters clips linked through text, incl
       assert.equal(clip.hasAttribute(filtered), false);
     },
   ));
+
+for (const timing of ["before startup", "after startup"] as const) {
+  void test("Music observes a document restored " + timing, async () => {
+    let root: HTMLElement;
+    await withFixture(
+      {
+        host: "music.youtube.com",
+        path: "/watch?v=fixture0002",
+        html: '<ytmusic-app><div id="movie_player"><video></video></div></ytmusic-app>',
+        prepare(fixture) {
+          root = fixture.document.documentElement;
+          if (timing === "before startup") root.remove();
+        },
+      },
+      async (fixture) => {
+        if (timing === "after startup") {
+          root.remove();
+          await fixture.settle();
+        }
+        fixture.document.append(root);
+        await fixture.settle();
+        const video = fixture.element("video");
+        let pauses = 0;
+        Object.assign(video, {
+          pause() {
+            pauses++;
+          },
+        });
+        fixture.signal(video, "play");
+        assert.equal(pauses, 1);
+        assert.equal(root.hasAttribute("data-youtube-tools-blocked"), true);
+      },
+    );
+  });
+}

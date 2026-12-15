@@ -73,15 +73,19 @@ function prepare(fixture: Fixture): void {
 }
 
 void test("Music leaves the native player controls intact after a rerender", async () => {
-  await withFixture({ host: "music.youtube.com", html, language: "ru" }, async (fixture) => {
-    const controls = fixture.element(".right-controls-buttons");
-    const nativeOrder = ["volume", "repeat", "shuffle"];
-    const order = () => [...controls.children].map((button) => button.className);
-    assert.deepEqual(order(), nativeOrder);
-    controls.replaceChildren(...controls.children);
-    await fixture.settle();
-    assert.deepEqual(order(), nativeOrder);
-  });
+  await withFixture(
+    { host: "music.youtube.com", html, language: "ru" },
+    async (fixture) => {
+      const controls = fixture.element(".right-controls-buttons");
+      const nativeOrder = ["volume", "repeat", "shuffle"];
+      const order = () =>
+        [...controls.children].map((button) => button.className);
+      assert.deepEqual(order(), nativeOrder);
+      controls.replaceChildren(...controls.children);
+      await fixture.settle();
+      assert.deepEqual(order(), nativeOrder);
+    },
+  );
 });
 
 void test("Music ignores the retired preference without subscribing or changing stored values", () => {
@@ -101,7 +105,7 @@ for (const synced of [false, true]) {
       const path = new URL(input, "https://music.youtube.com").pathname;
       calls.push(path);
       assert.equal(init?.credentials, "omit");
-      assert.equal(init?.redirect, "error");
+      assert.equal(init.redirect, "error");
       if (path === "/youtubei/v1/next")
         return Promise.resolve(Response.json(watchResult));
       if (path === "/youtubei/v1/browse")
@@ -122,13 +126,14 @@ for (const synced of [false, true]) {
           await fixture.until(
             () => fixture.document.querySelectorAll(lines).length === 2,
           );
-          const [first, second] = fixture.document.querySelectorAll<HTMLButtonElement>(lines);
-          assert.ok(first && second);
+          const [first, second] =
+            fixture.document.querySelectorAll<HTMLButtonElement>(lines);
+          assert.ok(first !== undefined && second !== undefined);
           assert.equal(first.getAttribute("aria-current"), "true");
           assert.equal(first.textContent, "First line");
           assert.equal(second.textContent, "Second line");
           const video = fixture.document.querySelector("video");
-          assert.ok(video);
+          assert.ok(video !== null);
           const progress = "--youtube-tools-lyrics-progress";
           video.currentTime = 0.6;
           fixture.signal(video, "timeupdate");

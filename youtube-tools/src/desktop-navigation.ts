@@ -43,7 +43,9 @@ export function desktopNavigation(): void {
        text-align: center;
      }`,
   );
-  ready(() => app(watchGuides));
+  ready(() => {
+    app(watchGuides);
+  });
 }
 
 function watchGuides(root: Element, signal: AbortSignal): void {
@@ -54,7 +56,7 @@ function watchGuides(root: Element, signal: AbortSignal): void {
     const compact = root.querySelector("ytd-mini-guide-renderer");
     const expanded = root.querySelector("ytd-guide-renderer");
     const guideContent = root.querySelector("#guide-inner-content") ?? expanded;
-    if (compact && guideContent) {
+    if (compact !== null && guideContent !== null) {
       for (const guide of [compact, guideContent]) {
         observer.observe(guide, {
           childList: true,
@@ -64,7 +66,7 @@ function watchGuides(root: Element, signal: AbortSignal): void {
         });
         for (
           let parent = guide.parentElement;
-          parent && root.contains(parent);
+          parent !== null && root.contains(parent);
           parent = parent.parentElement
         )
           observer.observe(parent, { childList: true });
@@ -73,12 +75,18 @@ function watchGuides(root: Element, signal: AbortSignal): void {
       observer.observe(root, { childList: true, subtree: true });
     }
 
-    if (compact)
+    if (compact !== null)
       for (const shortcut of shortcuts)
         replaceShortcut(compact, expanded, shortcut);
   }
 
-  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  signal.addEventListener(
+    "abort",
+    () => {
+      observer.disconnect();
+    },
+    { once: true },
+  );
   navigation(update, signal);
   update();
 }
@@ -94,14 +102,14 @@ function replaceShortcut(
   );
   if (originals.length !== 1) return;
   const original = originals[0];
-  if (!original) return;
+  if (original === undefined) return;
 
   const installed = original.hasAttribute(shortcutAttribute);
   const content =
     nativeShortcut(expanded, href) ??
     (installed ? undefined : fallbackShortcut(shortcut));
   const label = original.querySelector(":scope > span.title");
-  if (!content || !label) return;
+  if (content === undefined || label === null) return;
   const { title, path } = content;
   const caption =
     href === watchLaterHref
@@ -110,7 +118,7 @@ function replaceShortcut(
 
   if (installed) {
     const shape = original.querySelector(":scope > svg path");
-    if (shape && shape.getAttribute("d") !== path)
+    if (shape !== null && shape.getAttribute("d") !== path)
       shape.setAttribute("d", path);
     if (original.title !== title) {
       original.title = title;
@@ -121,7 +129,7 @@ function replaceShortcut(
   }
 
   const icon = original.querySelector(':scope > yt-icon[id="icon"]');
-  if (!icon) return;
+  if (icon === null) return;
   const replacement = document.createElement("a");
   replacement.id = original.id;
   replacement.className = original.className;
@@ -129,7 +137,9 @@ function replaceShortcut(
   replacement.setAttribute("href", href);
   replacement.title = title;
   replacement.setAttribute("aria-label", title);
-  replacement.addEventListener("click", (event) => event.stopPropagation());
+  replacement.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
 
   const graphic = svg(path);
   graphic.id = icon.id;
@@ -157,7 +167,9 @@ function nativeShortcut(
   const source = sources[0];
   const title = source?.getAttribute("title")?.trim();
   const path = source?.querySelector("yt-icon svg path")?.getAttribute("d");
-  return title && path ? { title, path } : undefined;
+  return title !== undefined && title !== "" && path != null && path !== ""
+    ? { title, path }
+    : undefined;
 }
 
 function fallbackShortcut({

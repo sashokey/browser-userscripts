@@ -42,7 +42,7 @@ export function libraryMutation(record: MutationRecord): boolean {
     record.target instanceof Element
       ? record.target
       : record.target.parentElement;
-  if (target?.closest(players)) return true;
+  if (target?.closest(players) != null) return true;
   return [...record.addedNodes, ...record.removedNodes].some(
     (node) =>
       node instanceof Element &&
@@ -51,11 +51,9 @@ export function libraryMutation(record: MutationRecord): boolean {
 }
 
 function render({ button, native, icon }: Shortcut): void {
-  const label = native
-    .querySelector("yt-formatted-string")
-    ?.textContent?.trim();
-  button.hidden = !label;
-  if (!label) return;
+  const label = native.querySelector("yt-formatted-string")?.textContent.trim();
+  button.hidden = label === undefined || label === "";
+  if (label === undefined || label === "") return;
   const path = read(native, "active") === true ? filled : outline;
   const shape = icon.firstElementChild;
   if (shape?.getAttribute("d") !== path) shape?.setAttribute("d", path);
@@ -95,15 +93,15 @@ function watchMenuData(
 ): (() => void) | undefined {
   try {
     const own = Object.getOwnPropertyDescriptor(menu, "data");
-    if (own && !own.configurable) return;
+    if (own !== undefined && own.configurable !== true) return;
     let descriptor = own;
     for (
       let prototype = Reflect.getPrototypeOf(menu);
-      !descriptor && prototype;
+      descriptor === undefined && prototype !== null;
       prototype = Reflect.getPrototypeOf(prototype)
     )
       descriptor = Object.getOwnPropertyDescriptor(prototype, "data");
-    if (!descriptor) return;
+    if (descriptor === undefined) return;
     const getter: unknown = Reflect.get(descriptor, "get");
     const setter: unknown = Reflect.get(descriptor, "set");
     if (typeof getter !== "function" || typeof setter !== "function") return;
@@ -114,7 +112,7 @@ function watchMenuData(
     if (
       !Reflect.defineProperty(menu, "data", {
         configurable: true,
-        enumerable: descriptor?.enumerable ?? false,
+        enumerable: descriptor.enumerable ?? false,
         get(this: unknown): unknown {
           return Reflect.apply(getter, this, []);
         },
@@ -124,7 +122,7 @@ function watchMenuData(
       return;
     return () => {
       if (Object.getOwnPropertyDescriptor(menu, "data")?.set !== update) return;
-      if (own) Reflect.defineProperty(menu, "data", own);
+      if (own !== undefined) Reflect.defineProperty(menu, "data", own);
       else Reflect.deleteProperty(menu, "data");
     };
   } catch {}
@@ -141,7 +139,7 @@ export function musicLibrary(): (app: Element | null) => void {
     queued = true;
     queueMicrotask(() => {
       queued = false;
-      sync(root?.isConnected ? root : null);
+      sync(root?.isConnected === true ? root : null);
     });
   }
   GM_addStyle(`
@@ -190,7 +188,7 @@ export function musicLibrary(): (app: Element | null) => void {
     for (const menu of available) {
       if (!watched.has(menu)) {
         const dispose = watchMenuData(menu, schedule);
-        if (dispose) watched.set(menu, dispose);
+        if (dispose !== undefined) watched.set(menu, dispose);
       }
       const mobile = menu.matches(mobileMenu);
       const anchor = mobile
@@ -201,10 +199,10 @@ export function musicLibrary(): (app: Element | null) => void {
             )
         : menu;
       const data = libraryItem(read(menu, "data"));
-      if (!anchor?.parentElement || !data) continue;
+      if (anchor?.parentElement == null || data === undefined) continue;
       present.add(menu);
       let control = mounted.get(menu);
-      if (!control) {
+      if (control === undefined) {
         const button = document.createElement("button");
         button.type = "button";
         button.setAttribute(shortcut, mobile ? "mobile" : "desktop");

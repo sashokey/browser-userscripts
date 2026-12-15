@@ -84,7 +84,7 @@ const maxLabelWidth = 116;
 
 const styles = `
   .ytt-feedback-card{position:relative!important${mobile ? ";isolation:isolate" : ""}}
-  .ytt-feedback{position:absolute;z-index:8;display:flex;flex-direction:column;gap:${actionGap}px;opacity:0;visibility:hidden;pointer-events:none}
+  .ytt-feedback{position:absolute;z-index:8;display:flex;flex-direction:column;gap:${String(actionGap)}px;opacity:0;visibility:hidden;pointer-events:none}
   .ytt-feedback[hidden]{display:none!important}
   .ytt-feedback-row{flex-direction:row}
   .ytt-feedback-compact>.ytt-action:first-child{display:none!important}
@@ -96,14 +96,14 @@ const styles = `
   .ytt-feedback-card:focus-within>.ytt-feedback,.ytt-feedback:hover{opacity:1;visibility:visible;--ytt-feedback-hit:auto}
   .ytt-feedback-card:has(>.ytt-feedback:hover,${nativeActions}:hover) ${nativeActions}${hiddenActions}{opacity:1;visibility:visible}
   .ytt-feedback-card:has(>.ytt-feedback:hover) ${legacyActions}:not([hidden]){opacity:1;visibility:visible}
-  ${mobile ? `.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto;padding:${panelPadding}px;pointer-events:auto}` : "@media(hover:none),(pointer:coarse){.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto}}"}
-  button.ytt-action{position:relative;box-sizing:border-box;display:grid;place-items:center;width:${actionSize}px;height:${actionSize}px;padding:0;border:0;border-radius:50%;color:var(--yt-spec-static-white,#fff);cursor:pointer;pointer-events:var(--ytt-feedback-hit,none)}
+  ${mobile ? `.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto;padding:${String(panelPadding)}px;pointer-events:auto}` : "@media(hover:none),(pointer:coarse){.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto}}"}
+  button.ytt-action{position:relative;box-sizing:border-box;display:grid;place-items:center;width:${String(actionSize)}px;height:${String(actionSize)}px;padding:0;border:0;border-radius:50%;color:var(--yt-spec-static-white,#fff);cursor:pointer;pointer-events:var(--ytt-feedback-hit,none)}
   button.ytt-action[hidden]{display:none!important}
   button.ytt-action[aria-disabled=true]{cursor:default}
   :where(button.ytt-action){background-color:rgba(0,0,0,.3)}
   :where(button.ytt-action:hover,button.ytt-action:active){background-color:rgba(40,40,40,.4)}
   button.ytt-action:focus-visible{outline:2px solid var(--yt-spec-static-white,#fff);outline-offset:2px;box-shadow:0 0 0 2px #171717}
-  .ytt-action svg{width:${iconSize}px;height:${iconSize}px;fill:currentColor;pointer-events:none}
+  .ytt-action svg{width:${String(iconSize)}px;height:${String(iconSize)}px;fill:currentColor;pointer-events:none}
   button.ytt-action:not(:has(svg)){min-width:var(--ytt-label-width);border-radius:12px;padding:2px 6px;font:500 11px/1.1 Roboto,Arial,sans-serif;white-space:normal;overflow-wrap:anywhere;overflow:hidden;background-color:rgba(0,0,0,.68)}
   .ytt-action[data-unavailable]:has(svg)::after{content:attr(title);position:absolute;inset-inline-end:calc(100% + 6px);padding:4px 8px;border-radius:4px;background:var(--yt-spec-tooltip-background,#212121);color:#fff;font:400 12px Roboto,Arial,sans-serif;white-space:nowrap}
   [${menuMask}]{opacity:0!important;pointer-events:none!important}
@@ -115,18 +115,18 @@ function clipBounds(
   cache: Map<Element, HorizontalBounds>,
 ): HorizontalBounds {
   if (
-    !element ||
+    element === null ||
     element === document.body ||
     element === document.documentElement
   )
     return { left: 0, right: viewport, clippers: [] };
   const cached = cache.get(element);
-  if (cached) return cached;
+  if (cached !== undefined) return cached;
   const outer = clipBounds(element.parentElement, viewport, cache);
   let bounds = outer;
   if (
     getComputedStyle(element).overflowX !== "visible" &&
-    element.getClientRects().length
+    element.getClientRects().length > 0
   ) {
     const left = element.getBoundingClientRect().left + element.clientLeft;
     bounds = {
@@ -145,7 +145,8 @@ function measure(
   clips: Map<Element, HorizontalBounds>,
   clippers: Set<Element>,
 ) {
-  if (!item.actionCount || item.anchor.closest("[hidden]")) return;
+  if (item.actionCount === 0 || item.anchor.closest("[hidden]") !== null)
+    return;
   const { surface, element: origin, anchor } = item;
   const imageClip = clipBounds(surface.parentElement, viewport, clips);
   const panelClip = clipBounds(origin, viewport, clips);
@@ -161,7 +162,7 @@ function measure(
   const fullStack = shortSide + step * (item.actionCount - 1);
   const compact =
     item.actionCount > 1 &&
-    !item.panel.firstElementChild?.hasAttribute("hidden") &&
+    item.panel.firstElementChild?.hasAttribute("hidden") !== true &&
     Math.max(visibleWidth, image.height) < fullStack;
   const stack = compact ? fullStack - step : fullStack;
   const horizontal = image.height < stack;
@@ -170,19 +171,20 @@ function measure(
     (button, index) =>
       (!compact || index !== 0) &&
       !button.hasAttribute("hidden") &&
-      !button.firstElementChild,
+      button.firstElementChild === null,
   ).length;
   const columns = horizontal ? labels : Math.min(1, labels);
   const minimum = horizontal ? stack : shortSide;
-  const extra = columns
-    ? Math.max(
-        0,
-        Math.min(
-          maxLabelWidth - actionSize,
-          Math.floor((visibleWidth - minimum - 2 * panelInset) / columns),
-        ),
-      )
-    : 0;
+  const extra =
+    columns > 0
+      ? Math.max(
+          0,
+          Math.min(
+            maxLabelWidth - actionSize,
+            Math.floor((visibleWidth - minimum - 2 * panelInset) / columns),
+          ),
+        )
+      : 0;
   const width = minimum + extra * columns;
   if (visibleWidth < width || image.height < height) return;
   const originBox = origin.getBoundingClientRect();
@@ -193,20 +195,24 @@ function measure(
   const right = visibleRight - width - insetX;
   const top = image.top + insetY;
   const bottom = image.bottom - height - insetY;
-  const surfaceButton = anchor.querySelector(`${nativeActions} ${nativeSurface}`);
+  const surfaceButton = anchor.querySelector(
+    `${nativeActions} ${nativeSurface}`,
+  );
   const surfaceContainer =
-    surfaceButton?.closest(nativeActions) ?? anchor.querySelector(nativeActions);
-  const classes = surfaceButton
-    ? surfaceClasses.filter((name) => surfaceButton.classList.contains(name))
-    : [tonalBackground];
+    surfaceButton?.closest(nativeActions) ??
+    anchor.querySelector(nativeActions);
+  const classes =
+    surfaceButton !== null
+      ? surfaceClasses.filter((name) => surfaceButton.classList.contains(name))
+      : [tonalBackground];
   const native = [
     ...anchor.querySelectorAll(`${nativeActions} button,${legacyActions}`),
   ]
     .map((button) => button.getBoundingClientRect())
     .filter(
       (box) =>
-        box.width &&
-        box.height &&
+        box.width > 0 &&
+        box.height > 0 &&
         box.top < image.bottom &&
         box.bottom > image.top,
     );
@@ -220,11 +226,11 @@ function measure(
     }
     if (y <= bottom)
       return {
-        left: `${x - originBox.left - origin.clientLeft}px`,
-        top: `${y - originBox.top - origin.clientTop}px`,
+        left: `${String(x - originBox.left - origin.clientLeft)}px`,
+        top: `${String(y - originBox.top - origin.clientTop)}px`,
         horizontal,
         compact,
-        labelWidth: extra ? `${actionSize + extra}px` : "",
+        labelWidth: extra > 0 ? `${String(actionSize + extra)}px` : "",
         classes,
         surfaceContainer,
       };
@@ -236,15 +242,15 @@ function positionPanel(
   { panel, anchor }: Item,
   position: ReturnType<typeof measure>,
 ): void {
-  const hidden = !position;
+  const hidden = position == null;
   if (
     hidden &&
     panel.contains(document.activeElement) &&
-    anchor.getClientRects().length
+    anchor.getClientRects().length > 0
   )
     anchor.focus({ preventScroll: true });
   if (panel.hidden !== hidden) panel.hidden = hidden;
-  if (!position) return;
+  if (position == null) return;
   if (position.compact && panel.firstElementChild === document.activeElement)
     anchor.focus({ preventScroll: true });
   panel.classList.toggle("ytt-feedback-compact", position.compact);
@@ -281,14 +287,16 @@ export function feedback(): void {
     const observedMobileBars = new Set<Element>();
     let mobileFrame: number | undefined;
     const mobileBarChanges = mobile
-      ? new MutationObserver(() => scheduleMobileClip())
+      ? new MutationObserver(() => {
+          scheduleMobileClip();
+        })
       : undefined;
     const mobileThumbnails =
       mobile && typeof IntersectionObserver === "function"
         ? new IntersectionObserver((entries) => {
             for (const { target, isIntersecting } of entries) {
               const card = target.closest(cardSelector);
-              const item = card && items.get(card);
+              const item = card === null ? undefined : items.get(card);
               if (item?.surface !== target) continue;
               if (isIntersecting) visibleMobile.add(item);
               else if (visibleMobile.delete(item)) {
@@ -320,11 +328,11 @@ export function feedback(): void {
                 continue;
               }
               const card = target.closest(cardSelector);
-              const item = card && items.get(card);
+              const item = card === null ? undefined : items.get(card);
               if (item?.surface !== target) continue;
               if (
                 hovered?.item === item &&
-                (!contentRect.width || !contentRect.height)
+                (contentRect.width === 0 || contentRect.height === 0)
               )
                 setHovered();
               schedulePosition(item);
@@ -391,18 +399,18 @@ export function feedback(): void {
 
     function endOwnership(target: HTMLElement): void {
       const owner = previewOwners.get(target);
-      if (!owner || owner.ended) return;
+      if (owner === undefined || owner.ended) return;
       owner.ended = true;
       if (preview?.target === target) detachPreview();
     }
 
     function watchClipping(item: Item, next: Set<Element>): void {
-      if (!clippingSizes) return;
+      if (clippingSizes === undefined) return;
       for (const element of item.clippers) {
         if (next.has(element)) continue;
         const entries = clippedItems.get(element);
         entries?.delete(item);
-        if (!entries?.size) {
+        if (entries === undefined || entries.size === 0) {
           clippingSizes.unobserve(element);
           clippedItems.delete(element);
         }
@@ -410,7 +418,7 @@ export function feedback(): void {
       for (const element of next) {
         if (item.clippers.has(element)) continue;
         const entries = clippedItems.get(element);
-        if (entries) entries.add(item);
+        if (entries !== undefined) entries.add(item);
         else {
           clippedItems.set(element, new Set([item]));
           clippingSizes.observe(element);
@@ -475,18 +483,17 @@ export function feedback(): void {
           .filter((child) => child instanceof HTMLButtonElement)
           .map((button) => {
             const box = clipped ? button.getBoundingClientRect() : undefined;
-            const inert = Boolean(
-              box &&
+            const inert =
+              box !== undefined &&
               (box.bottom <= bounds.top + top ||
-                box.top >= bounds.bottom - bottom),
-            );
+                box.top >= bounds.bottom - bottom);
             return { button, inert };
           });
         return {
           panel,
           anchor,
           buttons,
-          clip: clipped ? `inset(${top}px 0 ${bottom}px)` : "",
+          clip: clipped ? `inset(${String(top)}px 0 ${String(bottom)}px)` : "",
         };
       });
       for (const { panel, anchor, buttons, clip } of masks) {
@@ -514,7 +521,7 @@ export function feedback(): void {
     }
 
     function scheduleMobileClip(): void {
-      if (visibleMobile.size)
+      if (visibleMobile.size > 0)
         mobileFrame ??= window.requestAnimationFrame(clipMobileControls);
     }
 
@@ -525,8 +532,10 @@ export function feedback(): void {
       const container = position?.surfaceContainer ?? undefined;
       if (item.nativeSurface?.container !== container) {
         item.nativeSurface?.observer.disconnect();
-        if (container) {
-          const observer = new MutationObserver(() => schedulePosition(item));
+        if (container !== undefined) {
+          const observer = new MutationObserver(() => {
+            schedulePosition(item);
+          });
           observer.observe(container, {
             attributes: true,
             attributeFilter: ["class"],
@@ -543,12 +552,12 @@ export function feedback(): void {
     function positionBatch(): void {
       frame = undefined;
       for (const scroller of changedScroll) {
-        if (!scope) break;
+        if (scope === undefined) break;
         const area = scroller.contains(scope) ? scope : scroller;
         if (!scope.contains(area)) continue;
         for (const card of area.querySelectorAll(".ytt-feedback-card")) {
           const item = items.get(card);
-          if (item) pendingPositions.add(item);
+          if (item !== undefined) pendingPositions.add(item);
         }
       }
       changedScroll.clear();
@@ -578,7 +587,7 @@ export function feedback(): void {
     }
 
     function detachPreview(): void {
-      if (!preview) return;
+      if (preview === undefined) return;
       const { item } = preview;
       preview = undefined;
       item.element.removeAttribute(previewOriginAttribute);
@@ -587,10 +596,10 @@ export function feedback(): void {
 
     function watchPreviewHost(): void {
       previewObserver?.disconnect();
-      host = hovered ? root.querySelector(previewHost) : null;
-      if (!hovered) return;
+      host = hovered !== undefined ? root.querySelector(previewHost) : null;
+      if (hovered === undefined) return;
       previewObserver?.observe(root, { childList: true });
-      if (host)
+      if (host !== null)
         previewObserver?.observe(host, {
           subtree: true,
           childList: true,
@@ -602,13 +611,16 @@ export function feedback(): void {
 
     function setHovered(item?: Item): void {
       if (hovered?.item === item && hovered?.href === item?.anchor.href) return;
-      hovered = item && { item, href: item.anchor.href, gesture: Symbol() };
+      hovered =
+        item === undefined
+          ? undefined
+          : { item, href: item.anchor.href, gesture: Symbol() };
       detachPreview();
       watchPreviewHost();
     }
 
     function syncPreview(): void {
-      if (!hovered) return;
+      if (hovered === undefined) return;
       const { item, href, gesture } = hovered;
       if (href !== item.anchor.href || !visible(item.anchor)) {
         setHovered();
@@ -616,7 +628,10 @@ export function feedback(): void {
       }
       if (root.querySelector(previewHost) !== host) watchPreviewHost();
       const target = host?.querySelector(activePreview);
-      if (!(target instanceof HTMLElement) || target.closest("[hidden]")) {
+      if (
+        !(target instanceof HTMLElement) ||
+        target.closest("[hidden]") !== null
+      ) {
         detachPreview();
         return;
       }
@@ -628,7 +643,7 @@ export function feedback(): void {
         detachPreview();
         const owner = previewOwners.get(target);
         if (
-          owner &&
+          owner !== undefined &&
           (owner.ended
             ? owner.gesture === gesture
             : owner.item !== item || owner.href !== href)
@@ -668,14 +683,16 @@ export function feedback(): void {
       rename(button, message("unavailable"));
       notices.set(
         button,
-        window.setTimeout(() => clearNotice(button), 1550),
+        window.setTimeout(() => {
+          clearNotice(button);
+        }, 1550),
       );
     }
 
     function startSave(item: Item, button: HTMLButtonElement): void {
       const { href } = item.anchor;
       const video = new URL(href).searchParams.get("v");
-      if (!video) return;
+      if (video === null || video === "") return;
       const saveRoute = location.href;
       clearNotice(button);
       button.setAttribute("aria-busy", "true");
@@ -688,8 +705,10 @@ export function feedback(): void {
           !button.isConnected ||
           item.anchor.href !== href ||
           location.href !== saveRoute
-        )
-          return reset();
+        ) {
+          reset();
+          return;
+        }
         button.removeAttribute("aria-busy");
         button.setAttribute("aria-pressed", "true");
         button.replaceChildren(
@@ -716,7 +735,7 @@ export function feedback(): void {
         items.get(item.element) === item &&
         item.panel.parentElement === item.element &&
         Boolean(scope?.contains(item.element)) &&
-        !item.element.closest(historyRenderer) &&
+        item.element.closest(historyRenderer) === null &&
         item.element.querySelector(thumbnail) === item.anchor,
       refreshActions,
       startSave,
@@ -731,15 +750,15 @@ export function feedback(): void {
       watchClipping(item, new Set());
       mobileThumbnails?.unobserve(item.surface);
       visibleMobile.delete(item);
-      if (!visibleMobile.size && mobileFrame !== undefined) {
+      if (visibleMobile.size === 0 && mobileFrame !== undefined) {
         window.cancelAnimationFrame(mobileFrame);
         mobileFrame = undefined;
       }
       pendingPositions.delete(item);
       if (
         frame !== undefined &&
-        !pendingPositions.size &&
-        !changedScroll.size
+        pendingPositions.size === 0 &&
+        changedScroll.size === 0
       ) {
         window.cancelAnimationFrame(frame);
         frame = undefined;
@@ -772,11 +791,11 @@ export function feedback(): void {
         (!mobile &&
           !related &&
           document.getElementById(previewId) !== null &&
-          !item.anchor.querySelector(staticThumbnail));
+          item.anchor.querySelector(staticThumbnail) === null);
       const { feedback, watchLater } = availableActions(item);
       const showClock =
         (mobile || related) &&
-        !!watchLater &&
+        watchLater !== undefined &&
         !hasWatchLaterButton(item, watchLater);
       item.actionCount = 0;
       const focused = document.activeElement;
@@ -792,31 +811,32 @@ export function feedback(): void {
         if (!hidden) item.actionCount++;
         if (
           action === "watchLater" &&
-          watchLater &&
+          watchLater !== undefined &&
           button.title !== watchLater &&
           !notices.has(button)
         )
           rename(button, watchLater);
-        if (!hidden && !button.firstElementChild) {
+        if (!hidden && button.firstElementChild === null) {
           const icon = renderIcon(action);
-          if (icon) button.replaceChildren(icon);
+          if (icon !== undefined) button.replaceChildren(icon);
         }
         if (button.hidden === hidden) continue;
         if (hidden && button === focused) departing = button;
         else button.hidden = hidden;
       }
-      if (departing) {
+      if (departing !== undefined) {
         const target = [
           ...item.panel.querySelectorAll<HTMLButtonElement>(
             "button:not([hidden])",
           ),
         ].find((button) => button !== departing);
         target?.focus({ preventScroll: true });
-        if (!target || document.activeElement !== target)
+        if (target === undefined || document.activeElement !== target)
           item.anchor.focus({ preventScroll: true });
         departing.hidden = true;
       }
-      if (!item.actionCount && !item.panel.hidden) item.panel.hidden = true;
+      if (item.actionCount === 0 && item.panel.hidden === false)
+        item.panel.hidden = true;
     }
 
     function refreshActions(item: Item): void {
@@ -829,7 +849,7 @@ export function feedback(): void {
       const anchor = element.querySelector(thumbnail);
       const surface =
         anchor?.querySelector(picture) ??
-        (anchor?.closest("ytd-thumbnail")
+        (anchor?.closest("ytd-thumbnail") != null
           ? anchor.querySelector("img")
           : null) ??
         anchor;
@@ -837,9 +857,9 @@ export function feedback(): void {
         anchor instanceof HTMLAnchorElement &&
         anchor.closest(cardSelector) === element &&
         Boolean(scope?.contains(element)) &&
-        !element.closest(`${ignored},${historyRenderer}`) &&
-        !element.querySelector(ignored);
-      if (old) {
+        element.closest(`${ignored},${historyRenderer}`) === null &&
+        element.querySelector(ignored) === null;
+      if (old !== undefined) {
         if (hovered?.item === old && hovered.href !== old.anchor.href)
           setHovered();
         if (
@@ -861,7 +881,7 @@ export function feedback(): void {
         }
         remove(old);
       }
-      if (!suitable || !surface) return;
+      if (!suitable || surface === null) return;
       const panel = document.createElement("div");
       panel.className = "ytt-feedback";
       if (mobile) {
@@ -890,9 +910,9 @@ export function feedback(): void {
         activation(
           button,
           () =>
-            void menu.run(item, button, action).catch(() =>
-              unavailable(button),
-            ),
+            void menu.run(item, button, action).catch(() => {
+              unavailable(button);
+            }),
         );
         panel.append(button);
       }
@@ -924,16 +944,19 @@ export function feedback(): void {
             (node) =>
               node instanceof Element &&
               (node.matches(mobileBars) ||
-                (record.target === root && node.querySelector(mobileBars))),
+                (record.target === root &&
+                  node.querySelector(mobileBars) !== null)),
           )
         )
-          if (visibleMobile.size) scheduleMobileClip();
+          if (visibleMobile.size > 0) scheduleMobileClip();
           else watchMobileBars([]);
         const card =
-          record.target instanceof Element && items.get(record.target);
+          record.target instanceof Element
+            ? items.get(record.target)
+            : undefined;
         if (
           record.type === "childList" &&
-          card &&
+          card !== undefined &&
           card.panel.parentElement === card.element &&
           [...record.addedNodes, ...record.removedNodes].every(
             (node) => node === card.panel,
@@ -944,10 +967,10 @@ export function feedback(): void {
         record.removedNodes.forEach(updateTree);
         if (
           record.target instanceof Element &&
-          !record.target.closest(".ytt-feedback")
+          record.target.closest(".ytt-feedback") === null
         ) {
           const parent = record.target.closest(cardSelector);
-          if (parent) updated.add(parent);
+          if (parent !== null) updated.add(parent);
           if (
             record.attributeName === "page-subtype" ||
             record.attributeName === "hidden"
@@ -962,16 +985,16 @@ export function feedback(): void {
       ? undefined
       : new MutationObserver((records) => {
           const addedManager =
-            !scope &&
+            scope === undefined &&
             records.some(({ addedNodes }) =>
               [...addedNodes].some(
                 (node) =>
                   node instanceof Element &&
                   (node.matches(desktopFeed) ||
-                    node.querySelector(desktopFeed)),
+                    node.querySelector(desktopFeed) !== null),
               ),
             );
-          if ((scope || addedManager) && bindScope()) scanScope();
+          if ((scope !== undefined || addedManager) && bindScope()) scanScope();
         });
 
     function bindScope(): boolean {
@@ -985,11 +1008,11 @@ export function feedback(): void {
       if (changed) {
         menu.cancel();
         observer.disconnect();
-        if (mobile && !nextScope) watchMobileBars([]);
+        if (mobile && nextScope === undefined) watchMobileBars([]);
         for (const item of items.values())
-          if (!nextScope?.contains(item.element)) remove(item);
+          if (nextScope?.contains(item.element) !== true) remove(item);
         scope = nextScope;
-        if (scope)
+        if (scope !== undefined)
           observer.observe(scope, {
             subtree: true,
             attributes: true,
@@ -999,13 +1022,13 @@ export function feedback(): void {
           });
       }
       managers?.disconnect();
-      if (active && managers) {
-        if (!nextScope)
+      if (active && managers !== undefined) {
+        if (nextScope === undefined)
           managers.observe(root, { childList: true, subtree: true });
         else {
           for (
             let parent = nextScope.parentElement;
-            parent && root.contains(parent);
+            parent !== null && root.contains(parent);
             parent = parent.parentElement
           )
             managers.observe(parent, { childList: true });
@@ -1021,24 +1044,32 @@ export function feedback(): void {
     function sync(): void {
       menu.checkRoute();
       if (location.href !== route) {
-        resetSaves.forEach((reset) => reset());
+        resetSaves.forEach((reset) => {
+          reset();
+        });
         route = location.href;
         setHovered();
       }
       if (bindScope()) scanScope();
     }
 
-    window.addEventListener("resize", () => items.forEach(schedulePosition), {
-      passive: true,
-      signal,
-    });
+    window.addEventListener(
+      "resize",
+      () => {
+        items.forEach(schedulePosition);
+      },
+      {
+        passive: true,
+        signal,
+      },
+    );
     document.addEventListener(
       "scroll",
       (event) => {
         const scroller =
           event.target === document ? document.scrollingElement : event.target;
         if (
-          !scope ||
+          scope === undefined ||
           !(scroller instanceof Element) ||
           !(scope.contains(scroller) || scroller.contains(scope))
         )
@@ -1072,8 +1103,8 @@ export function feedback(): void {
           event.target instanceof Element
             ? event.target.closest(cardSelector)
             : null;
-        const item = selected && items.get(selected);
-        if (item) refreshActions(item);
+        const item = selected === null ? undefined : items.get(selected);
+        if (item != null) refreshActions(item);
       },
       { signal },
     );
@@ -1105,27 +1136,33 @@ export function feedback(): void {
         if (!(event.target instanceof Element)) return;
         if (
           !mobile &&
-          event.target.closest(`${previewHost} ${activePreview}`)
+          event.target.closest(`${previewHost} ${activePreview}`) !== null
         ) {
           syncPreview();
           return;
         }
         const selected = event.target.closest(cardSelector);
-        const item = selected && items.get(selected);
+        const item = selected === null ? undefined : items.get(selected);
         if (!mobile)
           setHovered(
-            item &&
+            item != null &&
               (item.anchor.contains(event.target) ||
                 item.panel.contains(event.target))
               ? item
               : undefined,
           );
-        if (item) refreshActions(item);
+        if (item != null) refreshActions(item);
       },
       { capture: true, passive: true, signal },
     );
     if (!mobile)
-      root.addEventListener("pointerleave", () => setHovered(), { signal });
+      root.addEventListener(
+        "pointerleave",
+        () => {
+          setHovered();
+        },
+        { signal },
+      );
     navigation(sync, signal);
     signal.addEventListener(
       "abort",

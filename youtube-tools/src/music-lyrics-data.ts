@@ -35,7 +35,7 @@ function parseTimedLyrics(data: unknown): TimedLyric[] | undefined {
   for (const entry of entries) {
     const text = readField(entry, "lyricLine");
     if (typeof text !== "string") return;
-    if (!text.trim()) continue;
+    if (text.trim().length === 0) continue;
     const cue = readField(entry, "cueRange");
     const start = milliseconds(readField(cue, "startTimeMilliseconds"));
     const end = milliseconds(readField(cue, "endTimeMilliseconds"));
@@ -43,7 +43,7 @@ function parseTimedLyrics(data: unknown): TimedLyric[] | undefined {
     if (
       start === undefined ||
       end === undefined ||
-      (previous && start < previous.start) ||
+      (previous !== undefined && start < previous.start) ||
       end < start
     )
       return;
@@ -52,7 +52,7 @@ function parseTimedLyrics(data: unknown): TimedLyric[] | undefined {
       previous.end = Math.max(previous.end, end);
     } else timed.push({ text: text.trim(), start, end });
   }
-  return timed.length ? timed : undefined;
+  return timed.length > 0 ? timed : undefined;
 }
 
 async function request(
@@ -147,7 +147,7 @@ export function activeLyricIndex(
   while (start < end) {
     const middle = Math.floor((start + end) / 2);
     const line = lines[middle];
-    if (line && line.start <= time) start = middle + 1;
+    if (line !== undefined && line.start <= time) start = middle + 1;
     else end = middle;
   }
   return Math.max(0, start - 1);

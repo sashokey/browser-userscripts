@@ -11,7 +11,7 @@ import {
 const segment = "ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment";
 
 function card(id: string, width: number, collection = false): string {
-  const progress = `<yt-thumbnail-overlay-progress-bar-view-model><div class="${segment}" style="width:${width}%"></div></yt-thumbnail-overlay-progress-bar-view-model>`;
+  const progress = `<yt-thumbnail-overlay-progress-bar-view-model><div class="${segment}" style="width:${String(width)}%"></div></yt-thumbnail-overlay-progress-bar-view-model>`;
   const thumbnail = collection
     ? `<yt-collection-thumbnail-view-model>${progress}</yt-collection-thumbnail-view-model>`
     : progress;
@@ -33,7 +33,7 @@ async function browseLookups(
   return fixture.evaluate(
     async ({ browse, segment }) => {
       const target = document.querySelector("#mutation-target");
-      if (!target) throw new Error("Missing mutation target");
+      if (target === null) throw new Error("Missing mutation target");
       const methods = ["querySelector", "querySelectorAll"] as const;
       const originals = new Map<string, PropertyDescriptor>();
       let lookups = 0;
@@ -44,7 +44,7 @@ async function browseLookups(
             method,
           );
           const original: unknown = descriptor?.value;
-          if (!descriptor || typeof original !== "function")
+          if (descriptor === undefined || typeof original !== "function")
             throw new Error(`Missing ${method}`);
           originals.set(method, descriptor);
           Object.defineProperty(Element.prototype, method, {
