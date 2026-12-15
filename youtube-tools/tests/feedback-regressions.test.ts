@@ -220,6 +220,7 @@ void test("mobile puts the native clock above both feedback icons only on the ma
           if (name === "watch_later") return paintIcon("M12 5V12L17 15");
           if (name === "hide") return paintIcon("M1 3L6 8");
           if (name === "dismissal") return paintIcon("M6 3L1 8");
+          return undefined;
         });
       },
     },

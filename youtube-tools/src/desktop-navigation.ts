@@ -157,7 +157,7 @@ function nativeShortcut(
   const source = sources[0];
   const title = source?.getAttribute("title")?.trim();
   const path = source?.querySelector("yt-icon svg path")?.getAttribute("d");
-  if (title && path) return { title, path };
+  return title && path ? { title, path } : undefined;
 }
 
 function fallbackShortcut({
@@ -165,6 +165,6 @@ function fallbackShortcut({
   path,
 }: Shortcut): ShortcutContent | undefined {
   const locale = document.documentElement.lang.toLowerCase().split("-")[0];
-  if (locale === "en" || locale === "ru")
-    return { title: labels[locale], path };
+  if (locale !== "en" && locale !== "ru") return;
+  return { title: labels[locale], path };
 }

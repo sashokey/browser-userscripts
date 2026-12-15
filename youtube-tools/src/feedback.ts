@@ -227,6 +227,7 @@ function measure(
         surfaceContainer,
       };
   }
+  return undefined;
 }
 
 function positionPanel(
@@ -650,15 +651,15 @@ export function feedback(): void {
     function clearNotice(button: HTMLButtonElement): void {
       window.clearTimeout(notices.get(button));
       notices.delete(button);
-      const title = button.dataset.unavailable;
-      delete button.dataset.unavailable;
+      const title = button.dataset["unavailable"];
+      delete button.dataset["unavailable"];
       if (title !== undefined) rename(button, title);
     }
 
     function unavailable(button: HTMLButtonElement): void {
       if (!button.isConnected) return;
       window.clearTimeout(notices.get(button));
-      button.dataset.unavailable ??= button.title;
+      button.dataset["unavailable"] ??= button.title;
       rename(button, message("unavailable"));
       notices.set(
         button,

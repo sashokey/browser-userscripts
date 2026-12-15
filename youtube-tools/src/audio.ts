@@ -25,6 +25,7 @@ function dataValue(source: object, key: string): unknown {
       return value;
     }
   }
+  return undefined;
 }
 
 function hasAccessors(source: object): boolean {
@@ -91,6 +92,7 @@ function observeGetter(
       } catch {}
     };
   } catch {}
+  return undefined;
 }
 
 type Callable = (this: unknown, ...args: unknown[]) => unknown;

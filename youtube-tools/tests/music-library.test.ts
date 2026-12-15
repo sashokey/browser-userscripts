@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 
-const file = process.env.YOUTUBE_TOOLS_ARTIFACT ?? "youtube-tools.user.js";
+const file = process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
 const code = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
 
 function bookmark(saved: boolean, track: number) {

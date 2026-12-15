@@ -82,6 +82,7 @@ export function read(value: unknown, ...keys: string[]): unknown {
     }
     return value;
   } catch {}
+  return undefined;
 }
 
 export function svg(path: string): SVGSVGElement {

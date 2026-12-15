@@ -34,6 +34,7 @@ export function libraryItem(menu: unknown): object | undefined {
     )
       return toggle;
   }
+  return undefined;
 }
 
 export function libraryMutation(record: MutationRecord): boolean {
@@ -77,6 +78,7 @@ function bookmarkToken(data: unknown): string | undefined {
     "feedbackToken",
   );
   if (typeof token === "string" && token.length > 0) return token;
+  return undefined;
 }
 
 function mountNative(menu: Element, data: object): HTMLElement {
@@ -126,6 +128,7 @@ function watchMenuData(
       else Reflect.deleteProperty(menu, "data");
     };
   } catch {}
+  return undefined;
 }
 
 export function musicLibrary(): (app: Element | null) => void {

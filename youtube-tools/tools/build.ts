@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
-import { build } from "esbuild";
+import { build, formatMessages } from "esbuild";
 import { minify } from "terser";
 
 const entry = new URL("../youtube-tools.src.ts", import.meta.url);
@@ -18,7 +18,12 @@ const result = await build({
   write: false,
   target: "es2022",
   legalComments: "none",
+  logLevel: "silent",
 });
+if (result.warnings.length) {
+  const messages = await formatMessages(result.warnings, { kind: "warning" });
+  throw new Error("esbuild warnings:\n" + messages.join("\n"));
+}
 const bundle = result.outputFiles[0]?.text;
 if (!bundle) throw new Error("The build produced no userscript");
 const configs = [

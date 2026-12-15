@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const artifact = process.env.YOUTUBE_TOOLS_ARTIFACT ?? "youtube-tools.user.js";
+const artifact = process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
 const code = await readFile(new URL(`../${artifact}`, import.meta.url), "utf8");
 
 class Element extends EventTarget {

@@ -238,9 +238,9 @@ void test("stages the visible lines behind the new active line and cancels the m
   assert.ok(first && second);
   assert.equal(first.options.duration, 340);
   assert.equal(first.keyframes[1]?.offset, 0.45);
-  assert.equal(first.keyframes[1]?.translate, "0px 4.4px");
-  assert.equal(second.keyframes[1]?.translate, "0px 8.8px");
-  assert.equal(first.keyframes.at(-1)?.translate, "0px 0px");
+  assert.equal(first.keyframes[1]?.["translate"], "0px 4.4px");
+  assert.equal(second.keyframes[1]?.["translate"], "0px 8.8px");
+  assert.equal(first.keyframes.at(-1)?.["translate"], "0px 0px");
 
   view.dispatchEvent(new Event("wheel"));
   assert.equal(first.playState, "idle");

@@ -101,6 +101,11 @@ void test("fetches line timings from YouTube Music without sending credentials",
 void test("falls back on missing or invalid line timings", async (context) => {
   const responses = [
     { contents: { sectionListRenderer: {} } },
+    timed([]),
+    timed([{ ...first, lyricLine: " " }]),
+    timed([
+      { ...first, cueRange: { ...first.cueRange, startTimeMilliseconds: "-1" } },
+    ]),
     timed([first, { lyricLine: "Untimed" }]),
     timed([last, first]),
     timed([
@@ -110,13 +115,14 @@ void test("falls back on missing or invalid line timings", async (context) => {
       },
     ]),
   ];
+  const count = responses.length;
   const fetch = context.mock.method(globalThis, "fetch", (url: string) =>
     Promise.resolve(
       Response.json(url.includes("/next?") ? watch : responses.shift()),
     ),
   );
 
-  for (let index = 0; index < 4; index += 1)
+  for (let index = 0; index < count; index += 1)
     assert.equal(
       await fetchTimedLyrics(
         "yntRHKkkWic",
@@ -125,7 +131,7 @@ void test("falls back on missing or invalid line timings", async (context) => {
       ),
       undefined,
     );
-  assert.equal(fetch.mock.callCount(), 8);
+  assert.equal(fetch.mock.callCount(), count * 2);
 });
 
 void test("keeps every lyric line when several share a start time", async (context) => {

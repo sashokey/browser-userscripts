@@ -65,7 +65,7 @@ function tabControls(page: Element) {
           undefined,
       )
     ];
-  if (lyrics && queue) return { lyrics, queue, buttons };
+  return lyrics && queue ? { lyrics, queue, buttons } : undefined;
 }
 
 function selected(button: HTMLElement): boolean {

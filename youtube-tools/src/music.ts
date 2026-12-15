@@ -56,6 +56,7 @@ function ownProperty(
   try {
     return Object.getOwnPropertyDescriptor(owner, key);
   } catch {}
+  return undefined;
 }
 
 function observeAssignment(
@@ -97,10 +98,12 @@ function invoke(owner: unknown, key: string, ...args: unknown[]): unknown {
   try {
     return Reflect.apply(method, owner, args);
   } catch {}
+  return undefined;
 }
 
 function id(value: unknown): string | undefined {
   if (typeof value === "string" && value.length > 0) return value;
+  return undefined;
 }
 
 function videoArgument(value: unknown): string | undefined {
@@ -198,20 +201,22 @@ function playerTrack(player: unknown, candidate: string): boolean | undefined {
     const kind = read(details, "musicVideoType");
     if (typeof kind === "string") return audioTracks.has(kind);
   } catch {}
+  return undefined;
 }
 
 function watchId(): string | undefined {
-  if (location.pathname === "/watch")
-    return id(new URLSearchParams(location.search).get("v"));
+  if (location.pathname !== "/watch") return;
+  return id(new URLSearchParams(location.search).get("v"));
 }
 
 function currentList(): string | undefined {
-  if (location.pathname === "/watch" || location.pathname === "/playlist")
-    return id(new URLSearchParams(location.search).get("list"));
+  if (location.pathname !== "/watch" && location.pathname !== "/playlist") return;
+  return id(new URLSearchParams(location.search).get("list"));
 }
 
 function watchList(): string | undefined {
   if (location.pathname === "/watch") return currentList();
+  return undefined;
 }
 
 function playbackVideo(player: unknown): string | null | undefined {
@@ -280,7 +285,8 @@ export function music(): void {
     const player = video.closest("#movie_player");
     const playing = id(read(invoke(player, "getVideoData"), "video_id"));
     const route = watchId();
-    if (!route || !playing || route === playing) return route ?? playing;
+    if (route && playing && route !== playing) return;
+    return route ?? playing;
   }, () => id(invoke(read(unsafeWindow, "ytcfg"), "get", "INNERTUBE_CLIENT_VERSION")));
   let app: Element | null = null;
   let appLifetime: AbortController | undefined;

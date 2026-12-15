@@ -526,8 +526,8 @@ export function renderLyrics(
     { signal },
   );
   function lyricFor(target: EventTarget | null): TimedLyric | undefined {
-    if (target instanceof HTMLButtonElement)
-      return lyrics[rows.indexOf(target)];
+    if (!(target instanceof HTMLButtonElement)) return;
+    return lyrics[rows.indexOf(target)];
   }
   function seek(lyric: TimedLyric): void {
     cancelStagger();

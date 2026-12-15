@@ -141,6 +141,7 @@ export function feedbackIcons(
       requested.add(action);
       loadMobileIcon(action);
     }
+    return undefined;
   }
 
   return render;

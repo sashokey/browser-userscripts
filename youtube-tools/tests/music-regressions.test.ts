@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 
 const file =
-  process.env.YOUTUBE_TOOLS_ARTIFACT === "youtube-tools.debug.js"
+  process.env["YOUTUBE_TOOLS_ARTIFACT"] === "youtube-tools.debug.js"
     ? "youtube-tools.debug.js"
     : "youtube-tools.user.js";
 const code = await readFile(new URL(`../${file}`, import.meta.url), "utf8");

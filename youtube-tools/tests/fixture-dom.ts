@@ -39,7 +39,7 @@ export function appTag(host: Host): string {
   return host === "m.youtube.com" ? "ytm-app" : "ytd-app";
 }
 
-const artifact = process.env.YOUTUBE_TOOLS_ARTIFACT ?? "youtube-tools.user.js";
+const artifact = process.env["YOUTUBE_TOOLS_ARTIFACT"] ?? "youtube-tools.user.js";
 
 export async function withFixture(
   options: FixtureOptions,

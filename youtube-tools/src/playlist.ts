@@ -36,6 +36,7 @@ function inheritedProperty(
       const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
       if (descriptor) return descriptor;
     }
+    return undefined;
   });
 }
 

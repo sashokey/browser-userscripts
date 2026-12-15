@@ -57,7 +57,7 @@ function openedLegacyMenu(
   if (destination === route || destination !== location.href) return;
   const menus = openMenus();
   const [menu] = menus;
-  if (menus.length === 1 && menu?.matches(legacyMenu)) return menu;
+  return menus.length === 1 && menu?.matches(legacyMenu) ? menu : undefined;
 }
 
 function rowCommand(data: unknown): unknown {
@@ -339,7 +339,7 @@ function menuOwner(
   if (present.some((token) => !tokens.has(token))) return "conflict";
   if (anchor instanceof Element) return "anchor";
   const markedRow = marker && menu.querySelector(marker.selector);
-  if (present.length || (markedRow && visible(markedRow))) return "row";
+  return present.length || (markedRow && visible(markedRow)) ? "row" : undefined;
 }
 
 function inlineActions(trigger: Element, anchor: HTMLAnchorElement) {
@@ -726,6 +726,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
             : identity.marker && row.matches(identity.marker.selector)
         )
           return entry;
+        return undefined;
       }
       const { popup, entry, surface } = await waitForMenuAction(
         signal,

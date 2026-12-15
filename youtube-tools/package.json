@@ -7,12 +7,11 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint \"**/*.ts\"",
-    "pretest": "npm run check:build",
-    "test": "node --test tests/*.test.ts && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.debug.js node --test tests/*.test.ts",
-    "check": "npm run typecheck && npm run lint && npm test",
-    "build": "npm run typecheck && node tools/build.ts",
-    "check:build": "node tools/build.ts --check"
+    "lint": "eslint \"**/*.ts\" --max-warnings 0",
+    "build": "npm run typecheck && npm run lint && node tools/build.ts",
+    "check:build": "npm run build -- --check",
+    "test": "npm run check:build && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.user.js node --test tests/*.test.ts && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.debug.js node --test tests/*.test.ts",
+    "check": "npm test && node --test tools/quality.test.ts"
   },
   "devDependencies": {
     "@types/firefox-webext-browser": "143.0.0",

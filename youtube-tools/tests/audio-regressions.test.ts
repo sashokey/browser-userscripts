@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 const artifact =
-  process.env.YOUTUBE_TOOLS_ARTIFACT === "youtube-tools.debug.js"
+  process.env["YOUTUBE_TOOLS_ARTIFACT"] === "youtube-tools.debug.js"
     ? "youtube-tools.debug.js"
     : "youtube-tools.user.js";
 const code = await readFile(new URL(`../${artifact}`, import.meta.url), "utf8");

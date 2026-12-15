@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 void test("the distributed userscript preserves the source metadata", async () => {
   const artifact =
-    process.env.YOUTUBE_TOOLS_ARTIFACT === "youtube-tools.debug.js"
+    process.env["YOUTUBE_TOOLS_ARTIFACT"] === "youtube-tools.debug.js"
       ? "youtube-tools.debug.js"
       : "youtube-tools.user.js";
   const [source, distribution] = await Promise.all([

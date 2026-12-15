@@ -13,6 +13,7 @@ function milliseconds(value: unknown): number | undefined {
   if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
     return value;
+  return undefined;
 }
 
 function parseTimedLyrics(data: unknown): TimedLyric[] | undefined {
@@ -51,7 +52,7 @@ function parseTimedLyrics(data: unknown): TimedLyric[] | undefined {
       previous.end = Math.max(previous.end, end);
     } else timed.push({ text: text.trim(), start, end });
   }
-  if (timed.length) return timed;
+  return timed.length ? timed : undefined;
 }
 
 async function request(
@@ -134,6 +135,7 @@ export async function fetchTimedLyrics(
   } catch {
     return;
   }
+  return undefined;
 }
 
 export function activeLyricIndex(

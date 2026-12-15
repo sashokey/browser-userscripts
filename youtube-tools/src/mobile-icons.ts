@@ -33,8 +33,8 @@ function iconService(client: object): unknown {
   if (typeof registry !== "function") return;
   const services: unknown = Reflect.apply(registry, client, []);
   const resolve = read(services, "resolve");
-  if (typeof resolve === "function")
-    return Reflect.apply(resolve, services, [token]);
+  if (typeof resolve !== "function") return;
+  return Reflect.apply(resolve, services, [token]);
 }
 
 export function mobileIconRenderer(): Render | undefined {
