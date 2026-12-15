@@ -20,14 +20,15 @@ async function run(name: string, input: string, expectedFailure?: string): Promi
   });
   assert.ifError(tests.error);
   const output = tests.stdout + tests.stderr;
-  if (!expectedFailure) {
+  const baseline = expectedFailure === undefined || expectedFailure === '';
+  if (baseline) {
     assert.equal(tests.status, 0, output);
   } else {
     assert.equal(tests.status, 1, output);
     const failed = [...output.matchAll(/^not ok \d+ - (.+)$/gm)].map(match => match[1]);
     for (const artifact of ['compiled', 'user']) assert.ok(failed.includes(`${artifact}: ${expectedFailure}`), output);
   }
-  process.stdout.write(`${name}: ${expectedFailure ? 'rejected by both artifacts' : 'passed'}\n`);
+  process.stdout.write(`${name}: ${baseline ? 'passed' : 'rejected by both artifacts'}\n`);
 }
 
 try {

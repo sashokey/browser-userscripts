@@ -46,11 +46,11 @@ export class Fixture {
       const original = window.history[method].bind(window.history);
       window.history[method] = (...args) => {
         original(...args);
-        if (window.navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
+        if (window.navigation === navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
       };
     }
     window.addEventListener('popstate', () => {
-      if (window.navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
+      if (window.navigation === navigation) navigation.dispatchEvent(new window.Event('currententrychange'));
     });
   }
 
@@ -64,7 +64,7 @@ export class Fixture {
 
   evaluate<Result, Input = undefined>(callback: (input: Input) => Result, input?: Input): Promise<Awaited<Result>>;
   evaluate<Input>(callback: (input: Input) => unknown, input?: Input): Promise<unknown> {
-    const result: unknown = new Script(`(${callback.toString()})(${JSON.stringify(input) ?? 'undefined'})`).runInContext(this.dom.getInternalVMContext());
+    const result: unknown = new Script(`(${callback.toString()})(${JSON.stringify(input)})`).runInContext(this.dom.getInternalVMContext());
     return Promise.resolve(result).then(value => structuredClone(value));
   }
 
@@ -97,7 +97,7 @@ export class Fixture {
 
 async function waitFor(condition: () => unknown, description: string): Promise<void> {
   for (let attempts = 0; attempts < 150; attempts++) {
-    if (await Promise.resolve(condition())) return;
+    if (Boolean(await Promise.resolve(condition()))) return;
     await delay(10);
   }
   assert.fail(`Fixture condition did not become true: ${description}`);
@@ -121,7 +121,7 @@ class Selection {
   }
 
   visible(node = this.all()[0]): boolean {
-    return !!node && this.fixture.window.getComputedStyle(node).display !== 'none';
+    return node !== undefined && this.fixture.window.getComputedStyle(node).display !== 'none';
   }
 
   count(): number { return this.all().length; }
@@ -133,7 +133,7 @@ class Selection {
   async element(): Promise<HTMLElement> {
     await this.waitFor();
     const element = this.all()[0];
-    assert.ok(element);
+    assert.ok(element !== undefined);
     return element;
   }
 

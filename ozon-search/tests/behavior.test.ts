@@ -13,7 +13,7 @@ interface ListingOptions {
 
 async function withListing(artifact: Artifact, run: (dom: Fixture, code: string) => Promise<void>, options: ListingOptions = {}) {
   await withDom(artifact, listing(options.products ?? initialProducts), options.path ?? '/category/example-123/', async (dom, code) => {
-    if (options.session) dom.window.sessionStorage.setItem('ozon-rating-range', JSON.stringify(options.session));
+    if (options.session !== undefined) dom.window.sessionStorage.setItem('ozon-rating-range', JSON.stringify(options.session));
     await options.prepare?.(dom);
     dom.run(code);
     await dom.control('spinbutton', 'Оценка от').waitFor();
@@ -87,6 +87,15 @@ async function resources(dom: Fixture) {
 }
 
 for (const artifact of artifacts) {
+  void test(`${artifact}: ignores malformed saved ranges without overwriting them`, async () => {
+    const session = { context: '/category/example-123/?&', values: ['4.9', '5', 0, ''] };
+    await withListing(artifact, async dom => {
+      assert.equal(await dom.control('spinbutton', 'Оценка от').value(), '');
+      await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
+      assert.equal(dom.window.sessionStorage.getItem('ozon-rating-range'), JSON.stringify(session));
+    }, { session });
+  });
+
   void test(`${artifact}: reads only added grid cards and tracks their later changes`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
     const { document } = dom.window;
@@ -98,7 +107,7 @@ for (const artifact of artifacts) {
     const getStyle = dom.window.getComputedStyle.bind(dom.window);
     dom.window.getComputedStyle = (node: Element, pseudo?: string | null) => {
       const card = node.closest('.tile-root');
-      if (card && node.matches('button')) reads.add(card.id);
+      if (card !== null && node.matches('button')) reads.add(card.id);
       return getStyle(node, pseudo);
     };
     root.append(grid);
@@ -142,7 +151,7 @@ for (const artifact of artifacts) {
     assert.equal(await lower.value(), '0.0000001');
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104']);
     const session = dom.window.sessionStorage.getItem('ozon-rating-range');
-    assert.ok(session);
+    assert.ok(session !== null && session !== '');
     const stored: unknown = JSON.parse(session);
     await withListing(artifact, async restored => {
       assert.equal(await restored.control('spinbutton', 'Оценка от').value(), '0.0000001');
@@ -206,6 +215,18 @@ for (const artifact of artifacts) {
     assert.equal(await dom.evaluate(() => { const saved: unknown = Reflect.get(window, 'originalHistoryMethods'); return Array.isArray(saved) && history.pushState === saved[0] && history.replaceState === saved[1]; }), true);
   }, { prepare: trackResources }));
 
+  void test(`${artifact}: falls back when navigation lacks event support`, () => withListing(artifact, async dom => {
+    await input(dom, 'Оценка от', '4.9');
+    await visibleCards(dom, ['card104']);
+    await dom.evaluate(() => {
+      history.pushState({}, '', '/category/another-456/');
+      document.body.append(document.createElement('span'));
+    });
+    await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
+  }, { prepare: async dom => {
+    await dom.evaluate(() => { Object.defineProperty(window, 'navigation', { value: {}, configurable: true }); });
+  } }));
+
   void test(`${artifact}: responds to Back and Forward without Navigation API support`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
     await dom.evaluate(() => {
@@ -214,11 +235,11 @@ for (const artifact of artifacts) {
     });
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
     await input(dom, 'Оценка от', '4.9');
-    await dom.evaluate(() => history.back());
+    await dom.evaluate(() => { history.back(); });
     await dom.atPath('/category/example-123/');
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
     await input(dom, 'Оценка от', '4.9');
-    await dom.evaluate(() => history.forward());
+    await dom.evaluate(() => { history.forward(); });
     await dom.atPath('/category/fallback-456/');
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
     assert.equal((await resources(dom)).intervals, 0);
@@ -273,9 +294,9 @@ for (const artifact of artifacts) {
     await dom.evaluate(async () => {
       history.pushState({}, '', '?text=B');
       document.body.replaceChildren();
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); })));
       history.pushState({}, '', '?text=A');
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); })));
     });
     await dom.evaluate(html => {
       document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
@@ -305,7 +326,7 @@ for (const artifact of artifacts) {
 
   void test(`${artifact}: applies the pending range after native price replacement`, () => withListing(artifact, async dom => {
     await dom.control('spinbutton', 'Оценка от').fill('4.9');
-    await dom.find('[filter-key="currency_price"]').evaluate(range => range.replaceWith(range.cloneNode(true)));
+    await dom.find('[filter-key="currency_price"]').evaluate(range => { range.replaceWith(range.cloneNode(true)); });
     await visibleCards(dom, ['card104']);
   }));
 
@@ -313,16 +334,17 @@ for (const artifact of artifacts) {
     await dom.find('[filter-key="currency_price"]').evaluate(range => {
       const block = range.parentElement;
       const widget = block?.parentElement;
-      if (!block || !widget) throw new Error('Missing native price block');
+      if (block === null || widget == null) throw new Error('Missing native price block');
       const wrapper = document.createElement('div');
       widget.append(wrapper);
       wrapper.append(block);
     });
     await dom.until(() => {
       const block = document.querySelector('[filter-key="currency_price"]')?.parentElement;
-      return block?.nextElementSibling?.matches('[data-ozr]') &&
-        block.nextElementSibling?.nextElementSibling?.matches('[data-ozr]') &&
-        block.nextElementSibling?.nextElementSibling?.nextElementSibling?.matches('[data-ozr-delivery]');
+      const rating = block?.nextElementSibling;
+      const reviews = rating?.nextElementSibling;
+      return rating?.matches('[data-ozr]') === true && reviews?.matches('[data-ozr]') === true &&
+        reviews.nextElementSibling?.matches('[data-ozr-delivery]') === true;
     });
   }, { path: '/category/example-123/?miniapp=supermarket' }));
 
@@ -330,14 +352,14 @@ for (const artifact of artifacts) {
     dom.addStyle('.fixture-hidden button { display: none }');
     await dom.control('switch', 'За 30 минут').setChecked(true);
     await visibleCards(dom, ['card101', 'card103', 'card104']);
-    await dom.find('#fixture-card-wrapper').evaluate(wrapper => wrapper.classList.add('fixture-hidden'));
+    await dom.find('#fixture-card-wrapper').evaluate(wrapper => { wrapper.classList.add('fixture-hidden'); });
     await visibleCards(dom, ['card103', 'card104']);
   }, { path: '/category/example-123/?miniapp=supermarket', prepare: dom => dom.evaluate(() => {
     const card = document.getElementById('card101');
     const wrapper = document.createElement('div');
     wrapper.id = 'fixture-card-wrapper';
     card?.before(wrapper);
-    if (card) wrapper.append(card);
+    if (card !== null) wrapper.append(card);
   }) }));
 
   void test(`${artifact}: leaves all products visible before a filter is selected`, () => withListing(artifact, dom => visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105'])));
@@ -396,7 +418,7 @@ for (const artifact of artifacts) {
 
   void test(`${artifact}: filters products appended during infinite scrolling`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
-    await dom.find('[data-widget="tileGridDesktop"]').evaluate((grid, html) => grid.insertAdjacentHTML('beforeend', html), product('card106', '4.9', '250') + product('card107', '4.1', '500'));
+    await dom.find('[data-widget="tileGridDesktop"]').evaluate((grid, html) => { grid.insertAdjacentHTML('beforeend', html); }, product('card106', '4.9', '250') + product('card107', '4.1', '500'));
     await visibleCards(dom, ['card104', 'card106']);
   }));
 
@@ -424,7 +446,7 @@ for (const artifact of artifacts) {
 
   void test(`${artifact}: resets ranges when the search context changes`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
-    await dom.evaluate(() => history.pushState({}, '', '/category/another-456/?text=new'));
+    await dom.evaluate(() => { history.pushState({}, '', '/category/another-456/?text=new'); });
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
     assert.equal(await dom.control('spinbutton', 'Оценка от').value(), '');
   }));
@@ -448,6 +470,16 @@ for (const artifact of artifacts) {
     await dom.control('switch', 'За 30 минут').setChecked(false);
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
   }, { path: '/category/supermarket-25000/' }));
+
+  void test(`${artifact}: accepts only visible SVG delivery controls in Fresh`, () => withListing(artifact, async dom => {
+    await dom.control('switch', 'За 30 минут').setChecked(true);
+    await visibleCards(dom, ['card106']);
+  }, {
+    path: '/category/supermarket-25000/',
+    products: ['role="button"', 'role="button" aria-hidden="true"', 'role="button" style="display:none"']
+      .map((attributes, index) => product('card' + String(106 + index), '4.8', '200')
+        .replace('<button>За 30 минут</button>', `<svg ${attributes}><text>За 30 минут</text></svg>`)).join('')
+  }));
 
   const readyMeals = '/category/supermarket-gotovye-blyuda-9521000/?miniapp=supermarket';
   const badge = '<section><div title="Съешьте скорее">Съешьте скорее</div></section>';

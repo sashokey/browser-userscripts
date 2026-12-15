@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      12
+// @version      13
 // @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -16,7 +16,7 @@
 (() => {
   'use strict';
   const ID = 'ozon-rating-range';
-  if (document.getElementById(ID + '-style')) return;
+  if (document.getElementById(ID + '-style') !== null) return;
   const PRICE = '[filter-key="currency_price"], [filterkey="currency_price"]';
   const GRID = '[data-widget="tileGridDesktop"]';
   const CARD = GRID + ' .tile-root';
@@ -25,13 +25,15 @@
   const FRESH_FLAG = '[title="Ozon fresh"]';
   const PRODUCT_LINK = 'a[href*="/product/"]';
   const WIDGETS = [FILTERS, GRID, SEARCH].join(', ');
+  const reviewOffset = 2;
+  type RangeOffset = 0 | typeof reviewOffset;
   interface Panel {
     root: HTMLElement;
     price: HTMLElement;
     range: HTMLElement;
     inputs: HTMLInputElement[];
     error: HTMLElement;
-    offset: number;
+    offset: RangeOffset;
   }
   interface Metrics {
     rating: number;
@@ -47,8 +49,8 @@
   const panels = new Map<HTMLElement, Panel>(), cards = new Map<HTMLElement, Metrics>(), dirty = new Set<ParentNode>([document]);
   let context: string | undefined;
   let values = ['', '5', '', ''];
-  let draft: { offset: number; values: string[]; due?: number } | null = null;
-  let focus: { offset: number; index: number; start: number | null; end: number | null } | null = null;
+  let draft: { offset: RangeOffset; values: string[]; due?: number } | null = null;
+  let focus: { offset: RangeOffset; index: number; start: number | null; end: number | null } | null = null;
   let frame = 0, timer: number | undefined, serial = 0;
   const observedWidgets = new Set<HTMLElement>();
   const hydratedPrices = new WeakSet<Element>();
@@ -90,7 +92,7 @@
 
   function parse(value: string, index: number) {
     const text = value.trim().replace(',', '.');
-    if (!text) return index === 1 ? 5 : index === 3 ? Infinity : 0;
+    if (text.length === 0) return index === 1 ? 5 : index === 3 ? Infinity : 0;
     if (index > 1) {
       const digits = text.replace(/\s/g, '');
       return /^\d+$/.test(digits) && Number.isSafeInteger(+digits) ? +digits : NaN;
@@ -107,7 +109,7 @@
     if (/^\/(?:product|cart|my)(?:\/|$)/.test(url.pathname)) return false;
     return url.searchParams.get('miniapp') === 'supermarket'
       || url.pathname === '/category/supermarket-25000/'
-      || !!document.querySelector(SEARCH + ' ' + FRESH_FLAG);
+      || document.querySelector(SEARCH + ' ' + FRESH_FLAG) !== null;
   }
 
   function appendSwitch(root: HTMLElement, text: string, checked: boolean, tooltip: string) {
@@ -129,7 +131,7 @@
 
   function priceReady(widget: HTMLElement, range: Element) {
     if (hydratedPrices.has(range)) return true;
-    if (!widget.style.minHeight && range.querySelector('input[type="text"][value]')) return false;
+    if (widget.style.minHeight.length === 0 && range.querySelector('input[type="text"][value]') !== null) return false;
     hydratedPrices.add(range);
     return true;
   }
@@ -139,9 +141,9 @@
     if (isFresh()) {
       for (const widget of document.querySelectorAll<HTMLElement>(FILTERS)) {
         const range = widget.querySelector(PRICE);
-        if (range && validPrice(range) && !priceReady(widget, range)) continue;
-        const panel = [...panels.values()].find(p => p.offset === 2 && p.root.isConnected && widget.contains(p.root));
-        anchors.set(panel?.root || widget, !panel);
+        if (range !== null && validPrice(range) && !priceReady(widget, range)) continue;
+        const panel = [...panels.values()].find(p => p.offset === reviewOffset && p.root.isConnected && widget.contains(p.root));
+        anchors.set(panel?.root ?? widget, panel === undefined);
       }
     }
     for (const [root, panel] of deliveryPanels) {
@@ -182,17 +184,21 @@
 
   function productKey(card: HTMLElement) {
     const link = card.querySelector(PRODUCT_LINK);
-    if (!link) return '';
-    try { return new URL(link.getAttribute('href') ?? '', location.href).pathname.match(/\/product\/(?:[^/]*-)?(\d+)\/?$/)?.[1] || ''; } catch { return ''; }
+    if (link === null) return '';
+    try { return new URL(link.getAttribute('href') ?? '', location.href).pathname.match(/\/product\/(?:[^/]*-)?(\d+)\/?$/)?.[1] ?? ''; } catch { return ''; }
   }
 
   function deliveryLabel(card: HTMLElement) {
     let fast: boolean | null = null;
-    for (const button of card.querySelectorAll<HTMLElement>('button, [role="button"]')) {
+    for (const button of card.querySelectorAll('button, [role="button"]')) {
       let hidden = false;
-      for (let node: HTMLElement | null = button; node && node !== card; node = node.parentElement) {
+      for (let node: Element | null = button; node !== null && node !== card; node = node.parentElement) {
         const css = getComputedStyle(node);
-        if (node.hidden || node.getAttribute('aria-hidden') === 'true' || css.display === 'none' || css.visibility === 'hidden') { hidden = true; break; }
+        if ((node instanceof HTMLElement && node.hidden !== false) || node.getAttribute('aria-hidden') === 'true'
+          || css.display === 'none' || css.visibility === 'hidden') {
+          hidden = true;
+          break;
+        }
       }
       if (hidden) continue;
       const text = normalizedText(button);
@@ -208,19 +214,19 @@
       const parent = button.parentElement;
       return parent !== null && /^\d+$/.test(normalizedText(parent)) && Number(normalizedText(parent)) > 0
         && parent.querySelectorAll('button').length === 2
-        && !!parent.querySelector('svg path[d^="M13.416 6.75"]')
-        && !!parent.querySelector('svg path[d^="M8 1.333"]');
+        && parent.querySelector('svg path[d^="M13.416 6.75"]') !== null
+        && parent.querySelector('svg path[d^="M8 1.333"]') !== null;
     });
   }
 
   function captureCart(event: Event) {
-    if (!activeRoot) return;
+    if (activeRoot === null) return;
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLElement>('button, [role="button"]');
     const card = button?.closest<HTMLElement>(CARD);
-    if (!card || !button || !/^за 30 мин(?:ут)?\.?$/i.test(normalizedText(button))) return;
+    if (card == null || button === null || !/^за 30 мин(?:ут)?\.?$/i.test(normalizedText(button))) return;
     const key = productKey(card);
-    if (!key || deliveryLabel(card) !== true) return;
+    if (key.length === 0 || deliveryLabel(card) !== true) return;
     knownDelivery.set(key, true);
     const deadline = Date.now() + 8000;
     pendingCart.set(key, deadline);
@@ -234,9 +240,14 @@
     cartTimers.set(key, expiry);
   }
 
+  function storedRanges(value: unknown): value is string[] {
+    if (!Array.isArray(value) || (value.length !== 2 && value.length !== 4)) return false;
+    return value.every((part: unknown) => typeof part === 'string');
+  }
+
   function syncContext() {
     const url = new URL(location.href);
-    if (!window.navigation) lastUrl = url.href;
+    if (navigation === undefined) lastUrl = url.href;
     const text = url.searchParams.get('text') ?? '';
     const miniapp = url.searchParams.get('miniapp') ?? '';
     const legacy = url.pathname + '?' + text + '&' + miniapp;
@@ -254,8 +265,10 @@
     try {
       const stored = sessionStorage.getItem(ID);
       const saved: unknown = stored === null ? null : JSON.parse(stored);
-      if (typeof saved === 'object' && saved !== null && 'context' in saved && typeof saved.context === 'string' && 'values' in saved && Array.isArray(saved.values) && [2, 4].includes(saved.values.length) && saved.values.every(v => typeof v === 'string')) {
-        const strings = saved.values.filter((v): v is string => typeof v === 'string');
+      if (typeof saved === 'object' && saved !== null
+        && 'context' in saved && typeof saved.context === 'string'
+        && 'values' in saved && storedRanges(saved.values)) {
+        const strings = saved.values;
         const next = strings.length === 2 ? [...strings, '', ''] : strings;
         const [a = NaN, b = NaN, c = NaN, d = NaN] = next.map(parse);
         if (a <= b && c <= d) {
@@ -272,7 +285,7 @@
     panel.inputs.forEach((input, i) => {
       const field = input.closest<HTMLElement>('[data-ozr-field]');
       field?.toggleAttribute('data-ozr-focus', document.activeElement === input);
-      field?.toggleAttribute('data-ozr-value', !!input.value);
+      field?.toggleAttribute('data-ozr-value', input.value.length > 0);
       const n = parse(input.value, panel.offset + i);
       if (Number.isFinite(n)) input.setAttribute('aria-valuenow', String(n));
       else input.removeAttribute('aria-valuenow');
@@ -283,9 +296,9 @@
     const nums = panel.inputs.map((input, i) => parse(input.value, panel.offset + i));
     const reversed = (nums[0] ?? NaN) > (nums[1] ?? NaN);
     const invalid = nums.map(n => Number.isNaN(n) || reversed);
-    panel.inputs.forEach((input, i) => input.setAttribute('aria-invalid', String(show && invalid[i])));
+    panel.inputs.forEach((input, i) => { input.setAttribute('aria-invalid', String(show && invalid[i])); });
     panel.error.textContent = show && invalid.some(Boolean)
-      ? reversed ? '«От» не должно быть больше «До»' : panel.offset ? 'Введите целое число от 0' : 'Введите оценку от 0 до 5'
+      ? reversed ? '«От» не должно быть больше «До»' : panel.offset === reviewOffset ? 'Введите целое число от 0' : 'Введите оценку от 0 до 5'
       : '';
     paint(panel);
     return invalid.some(Boolean) ? null : nums;
@@ -309,10 +322,10 @@
     if (panels.get(panel.root) !== panel || !panel.root.isConnected || !panel.price.contains(panel.range) || !validPrice(panel.range)) return;
     if (panel.inputs.some(input => input.disabled || input.readOnly)) return;
     const nums = validate(panel, normalize);
-    if (!nums) return;
+    if (nums === null) return;
     const normalized = nums.map((n, i) => {
       const text = panel.inputs[i]?.value.trim() ?? '';
-      if (!text && panel.offset + i !== 1) return '';
+      if (text.length === 0 && panel.offset + i !== 1) return '';
       const decimal = String(n);
       return decimal.includes('e') ? text.replace(',', '.') : decimal;
     });
@@ -331,10 +344,10 @@
   function onEvent(event: Event) {
     if (!(event.target instanceof Element)) return;
     const root = event.target.closest<HTMLElement>('[data-ozr]');
-    const panel = root ? panels.get(root) : undefined;
-    if (!panel) return;
+    const panel = root !== null ? panels.get(root) : undefined;
+    if (panel === undefined) return;
     const input = event.target.closest('input');
-    if (!input) {
+    if (input === null) {
       if (event.type === 'click') event.target.closest('[data-ozr-field]')?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
       return;
     }
@@ -347,7 +360,7 @@
       draft = { offset: panel.offset, values: panel.inputs.map(input => input.value) };
       focus = { offset: panel.offset, index: panel.inputs.indexOf(input), start: input.selectionStart, end: input.selectionEnd };
       clearTimeout(timer);
-      if (!(event instanceof InputEvent && event.isComposing) && validate(panel, false)) {
+      if (!(event instanceof InputEvent && event.isComposing) && validate(panel, false) !== null) {
         draft.due = Date.now() + 450;
         scheduleDraft(panel);
       }
@@ -375,8 +388,9 @@
         event.preventDefault();
         const n = parse(input.value, panel.offset + panel.inputs.indexOf(input));
         if (Number.isFinite(n)) {
-          const scale = panel.offset ? 1 : 10;
-          input.value = String(Math.max(0, Math.min(panel.offset ? Number.MAX_SAFE_INTEGER : 50, Math.round(n * scale) + (event.key === 'ArrowUp' ? 1 : -1))) / scale);
+          const reviews = panel.offset === reviewOffset;
+          const scale = reviews ? 1 : 10;
+          input.value = String(Math.max(0, Math.min(reviews ? Number.MAX_SAFE_INTEGER : 50, Math.round(n * scale) + (event.key === 'ArrowUp' ? 1 : -1))) / scale);
           clearTimeout(timer);
           commit(panel, true);
         }
@@ -389,32 +403,33 @@
   }
 
   function mount(range: HTMLElement) {
-    if (range.closest('[data-ozr]') || !validPrice(range)) return;
+    if (range.closest('[data-ozr]') !== null || !validPrice(range)) return;
     const filters = range.closest<HTMLElement>(FILTERS);
-    if (filters && !priceReady(filters, range)) return;
+    if (filters !== null && !priceReady(filters, range)) return;
     let block = range.parentElement;
     const widget = range.closest('[data-widget]');
-    while (block && block !== widget && !/^Цена(?:\s|$)/.test(block.firstElementChild?.textContent?.trim() || '')) block = block.parentElement;
-    if (!block || block === widget) return;
+    while (block !== null && block !== widget && !/^Цена(?:\s|$)/.test(block.firstElementChild?.textContent.trim() ?? '')) block = block.parentElement;
+    if (block === null || block === widget) return;
     let anchor = block;
-    for (const offset of [0, 2]) anchor = mountPanel(range, block, anchor, offset);
+    for (const offset of [0, reviewOffset] as const) anchor = mountPanel(range, block, anchor, offset);
   }
 
-  function mountPanel(range: HTMLElement, block: HTMLElement, anchor: HTMLElement, offset: number): HTMLElement {
+  function mountPanel(range: HTMLElement, block: HTMLElement, anchor: HTMLElement, offset: RangeOffset): HTMLElement {
     let panel = [...panels.values()].find(p => p.price === block && p.range === range && p.offset === offset && p.root.isConnected);
-    if (!panel) {
+    if (panel === undefined) {
+      const reviews = offset === reviewOffset;
       const root = block.cloneNode(false);
       if (!(root instanceof HTMLElement)) return anchor;
       root.dataset['ozr'] = '';
       root.removeAttribute('id');
       root.setAttribute('role', 'group');
-      root.setAttribute('aria-label', offset ? 'Количество отзывов' : 'Оценка товара');
+      root.setAttribute('aria-label', reviews ? 'Количество отзывов' : 'Оценка товара');
       const heading = block.firstElementChild?.cloneNode(true);
       if (!(heading instanceof HTMLElement)) return anchor;
       const title = [...heading.querySelectorAll('*'), heading].find(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent?.trim() === 'Цена'));
       if (!(title instanceof HTMLElement)) return anchor;
-      title.textContent = offset ? 'Количество отзывов' : 'Оценка';
-      title.title = offset ? 'По отзывам загруженных товаров. Пустое поле «До» — без ограничения.' : 'По оценкам загруженных товаров. При заданном диапазоне товары без оценки скрываются.';
+      title.textContent = reviews ? 'Количество отзывов' : 'Оценка';
+      title.title = reviews ? 'По отзывам загруженных товаров. Пустое поле «До» — без ограничения.' : 'По оценкам загруженных товаров. При заданном диапазоне товары без оценки скрываются.';
       const copy = range.cloneNode(true);
       if (!(copy instanceof HTMLElement)) return anchor;
       copy.removeAttribute('filter-key');
@@ -427,7 +442,7 @@
       if (body !== copy) body.append(copy);
       const error = document.createElement('div');
       error.dataset['ozrError'] = '';
-      error.id = ID + '-error-' + ++serial;
+      error.id = ID + '-error-' + String(++serial);
       error.setAttribute('aria-live', 'polite');
       const inputs = [...copy.querySelectorAll('input')];
       if (inputs.length !== 2) return anchor;
@@ -436,17 +451,17 @@
         input.removeAttribute('name');
         input.removeAttribute('value');
         input.removeAttribute('maxlength');
-        input.inputMode = offset ? 'numeric' : 'decimal';
+        input.inputMode = reviews ? 'numeric' : 'decimal';
         input.autocomplete = 'off';
         input.spellcheck = false;
         input.setAttribute('role', 'spinbutton');
-        input.setAttribute('aria-label', (offset ? 'Отзывы' : 'Оценка') + (i ? ' до' : ' от'));
+        input.setAttribute('aria-label', (reviews ? 'Отзывы' : 'Оценка') + (i > 0 ? ' до' : ' от'));
         input.setAttribute('aria-valuemin', '0');
-        if (offset) input.removeAttribute('aria-valuemax');
+        if (reviews) input.removeAttribute('aria-valuemax');
         else input.setAttribute('aria-valuemax', '5');
         input.setAttribute('aria-describedby', error.id);
         const field = input.parentElement?.parentElement;
-        if (field) field.dataset['ozrField'] = '';
+        if (field != null) field.dataset['ozrField'] = '';
       });
       root.append(heading, body, error);
       panel = { root, price: block, range, inputs, error, offset };
@@ -467,14 +482,14 @@
       const focused = panel.inputs.find(input => input === document.activeElement);
       const start = focused?.selectionStart ?? null, end = focused?.selectionEnd ?? null;
       anchor.after(panel.root);
-      if (focused) {
+      if (focused !== undefined) {
         focused.focus({ preventScroll: true });
         focused.setSelectionRange(start, end);
       }
     }
     [...range.querySelectorAll<HTMLInputElement>('input[type="text"]')].forEach((input, i) => {
       const own = panel.inputs[i];
-      if (own) { own.disabled = input.disabled; own.readOnly = input.readOnly; }
+      if (own !== undefined) { own.disabled = input.disabled; own.readOnly = input.readOnly; }
     });
     paint(panel);
     return panel.root;
@@ -484,20 +499,20 @@
     let rating = NaN, reviews = NaN, reviewFound = false;
     for (const span of card.querySelectorAll('svg + span')) {
       const icon = span.previousElementSibling;
-      if (!icon) continue;
-      if (icon.getAttribute('style')?.includes('graphicRating') || icon.querySelector('path[d^="M8 2a1 1 0 0 1"]')) {
-        const n = parse(span.textContent ?? '', 0);
+      if (icon === null) continue;
+      if (icon.getAttribute('style')?.includes('graphicRating') === true || icon.querySelector('path[d^="M8 2a1 1 0 0 1"]') !== null) {
+        const n = parse(span.textContent, 0);
         if (n > 0) rating = n;
-      } else if (icon.querySelector('path[d^="M8.546 3C11.93"]') || /отзыв/i.test(span.textContent ?? '')) {
-        const match = (span.textContent ?? '').replace(/\s/g, '').match(/^(\d+)(?:отзыв(?:а|ов)?)?$/i);
-        reviews = match ? parse(match[1] ?? '', 2) : NaN;
+      } else if (icon.querySelector('path[d^="M8.546 3C11.93"]') !== null || /отзыв/i.test(span.textContent)) {
+        const match = span.textContent.replace(/\s/g, '').match(/^(\d+)(?:отзыв(?:а|ов)?)?$/i);
+        reviews = match !== null ? parse(match[1] ?? '', 2) : NaN;
         reviewFound = true;
       }
     }
     const grid = card.closest<HTMLElement>(GRID);
-    if (!grid) return null;
+    if (grid === null) return null;
     const key = productKey(card), delivery = deliveryLabel(card);
-    if (key && delivery !== null) knownDelivery.set(key, delivery);
+    if (key.length > 0 && delivery !== null) knownDelivery.set(key, delivery);
     return { rating, reviews: !reviewFound && Number.isNaN(rating) ? 0 : reviews, key, delivery, quantity: hasQuantity(card), grid };
   }
 
@@ -510,7 +525,7 @@
   type Flow = 'viewport' | 'gap' | 'lead' | 'join' | PartialRow;
   let flow = new Map<HTMLElement, Flow>();
   const pageOrder = new WeakMap<HTMLElement, number>();
-  const pageObserver = new MutationObserver(() => schedule());
+  const pageObserver = new MutationObserver(() => { schedule(); });
 
   function setFlow(next: Map<HTMLElement, Flow>) {
     for (const [node, role] of flow) {
@@ -525,7 +540,7 @@
       if (typeof role === 'string') {
         if (node.dataset['ozrFlow'] !== role) node.dataset['ozrFlow'] = role;
       } else {
-        const lift = -role.height + 'px', end = String(role.used + role.span + 1);
+        const lift = String(-role.height) + 'px', end = String(role.used + role.span + 1);
         if (node.style.getPropertyValue('--ozr-lift') !== lift) node.style.setProperty('--ozr-lift', lift);
         if (node.style.getPropertyValue('--ozr-end') !== end) node.style.setProperty('--ozr-end', end);
       }
@@ -538,7 +553,7 @@
     for (const page of section.children) {
       if (!(page instanceof HTMLElement)) continue;
       const offset = page.style.transform.match(/^translateY\((-?[\d.]+)px\)$/);
-      if (offset) pageObserver.observe(page, { attributeFilter: ['style'] });
+      if (offset !== null) pageObserver.observe(page, { attributeFilter: ['style'] });
       const top = Number(offset?.[1] ?? 0);
       if (top < 0) {
         pageOrder.delete(page);
@@ -547,7 +562,12 @@
       const widget = page.querySelector<HTMLElement>('[data-widget]');
       pages.push({ page, widget, top, order: pageOrder.get(page) ?? Infinity, separator: widget?.dataset['widget'] === 'separator' });
     }
-    pages.sort((a, b) => a.top - b.top || a.order - b.order || Number(b.separator) - Number(a.separator));
+    pages.sort((a, b) => {
+      const byTop = a.top - b.top;
+      if (byTop > 0 || byTop < 0) return byTop;
+      if (a.order !== b.order) return a.order - b.order;
+      return Number(b.separator) - Number(a.separator);
+    });
     pages.forEach(({ page }, index) => pageOrder.set(page, index));
     return pages;
   }
@@ -559,7 +579,7 @@
     const count = tracks.split(' ').length;
     const span = Number(getComputedStyle(first).gridColumnStart.match(/^span (\d+)$/)?.[1]);
     const height = parseFloat(getComputedStyle(last).height);
-    if (span && count > span && count % span === 0 && height > 0) return { tracks, count, span, height };
+    if (span > 0 && count > span && count % span === 0 && height > 0) return { tracks, count, span, height };
     return undefined;
   }
 
@@ -569,24 +589,24 @@
     for (const section of paginator.children) {
       if (!(section instanceof HTMLElement)) continue;
       const pages = orderedPages(section);
-      let resume = !!pages[0]?.top;
+      let resume = (pages[0]?.top ?? 0) > 0;
       const gaps: HTMLElement[] = [];
       for (const { widget, separator } of pages) {
-        if (separator && widget) {
+        if (separator && widget !== null) {
           gaps.push(widget);
           continue;
         }
         const gap = gaps.shift();
         const grid = widget?.firstElementChild;
-        if (!widget?.matches(GRID) || !grid || !grid.children.length || grid.querySelector(':scope > :not(.tile-root)')) {
+        if (widget?.matches(GRID) !== true || grid == null || grid.children.length === 0 || grid.querySelector(':scope > :not(.tile-root)') !== null) {
           tail = undefined;
           resume = false;
           continue;
         }
         const visible = grid.querySelectorAll<HTMLElement>(':scope > .tile-root:not([data-ozr-hidden])');
         const first = visible[0], last = visible[visible.length - 1];
-        if (!first || !last) {
-          if (gap) next.set(gap, 'gap');
+        if (first === undefined || last === undefined) {
+          if (gap !== undefined) next.set(gap, 'gap');
           continue;
         }
         if (resume) {
@@ -595,25 +615,25 @@
           resume = false;
         }
         const layout = gridLayout(grid, first, last);
-        if (!layout) {
+        if (layout === undefined) {
           tail = undefined;
           continue;
         }
         const { tracks, span, count, height } = layout;
         let used = 0;
-        if (tail && tail.tracks === tracks && tail.span === span) {
+        if (tail !== undefined && tail.tracks === tracks && tail.span === span) {
           used = tail.used;
-          if (gap) next.set(gap, 'gap');
+          if (gap !== undefined) next.set(gap, 'gap');
           next.set(section, 'viewport');
           next.set(widget, tail);
           next.set(first, 'lead');
           for (let i = 1; i < (count - used) / span && i < visible.length; i++) {
             const card = visible[i];
-            if (card) next.set(card, 'join');
+            if (card !== undefined) next.set(card, 'join');
           }
         }
         used = (used + visible.length * span) % count;
-        tail = used ? { used, span, tracks, height } : undefined;
+        tail = used > 0 ? { used, span, tracks, height } : undefined;
       }
     }
     return next;
@@ -632,7 +652,7 @@
         cards.delete(card);
         continue;
       }
-      const fast = label === true || label === null && knownDelivery.get(key) === true && (quantity || (pendingCart.get(key) || 0) > Date.now());
+      const fast = label === true || label === null && knownDelivery.get(key) === true && (quantity || (pendingCart.get(key) ?? 0) > Date.now());
       const hide = delivery && !fast || rated && !(rating >= lo && rating <= hi) || reviewed && !(reviews >= min && reviews <= max);
       if (card.hasAttribute('data-ozr-hidden') !== hide) card.toggleAttribute('data-ozr-hidden', hide);
       if (active) {
@@ -642,11 +662,11 @@
       }
     }
     pageObserver.disconnect();
-    const paginator = shown && shown < total && activeRoot?.querySelector('#contentScrollPaginator');
-    if (paginator) setFlow(packRows(paginator));
-    else if (flow.size) setFlow(new Map());
-    empty.hidden = !active || !!shown || !total;
-    if (!empty.hidden && first) {
+    const paginator = shown > 0 && shown < total ? activeRoot?.querySelector('#contentScrollPaginator') : undefined;
+    if (paginator != null) setFlow(packRows(paginator));
+    else if (flow.size > 0) setFlow(new Map());
+    empty.hidden = !active || shown > 0 || total === 0;
+    if (!empty.hidden && first !== undefined) {
       if (empty.nextElementSibling !== first) first.before(empty);
       const text = 'Среди загруженных товаров нет подходящих под фильтры. Измените фильтры или прокрутите ниже, чтобы загрузить ещё.';
       if (empty.textContent !== text) empty.textContent = text;
@@ -654,7 +674,7 @@
   }
 
   function scan(scope: ParentNode, selector: string, visit: (element: HTMLElement) => void) {
-    if (scope === document) { if (!activeRoot) return; scope = activeRoot; }
+    if (scope === document) { if (activeRoot === null) return; scope = activeRoot; }
     if (scope instanceof HTMLElement && scope.matches(selector)) visit(scope);
     for (const element of scope.querySelectorAll(selector)) if (element instanceof HTMLElement) visit(element);
   }
@@ -673,7 +693,7 @@
       scan(scope, PRICE, mount);
       scan(scope, CARD, card => {
         const next = metrics(card);
-        if (next) cards.set(card, next);
+        if (next !== null) cards.set(card, next);
       });
     }
     dirty.clear();
@@ -682,16 +702,16 @@
   }
 
   function hasDirtyAncestor(scope: ParentNode) {
-    for (let parent = scope.parentElement; parent; parent = parent.parentElement) {
+    for (let parent = scope.parentElement; parent !== null; parent = parent.parentElement) {
       if (dirty.has(parent)) return true;
     }
     return false;
   }
 
   function schedule(scope?: ParentNode) {
-    if (!activeRoot) return;
-    if (scope) dirty.add(scope);
-    if (!frame) frame = requestAnimationFrame(flush);
+    if (activeRoot === null) return;
+    if (scope !== undefined) dirty.add(scope);
+    if (frame === 0) frame = requestAnimationFrame(flush);
   }
 
   for (const name of ['input', 'focusin', 'focusout', 'keydown', 'click']) document.addEventListener(name, onEvent);
@@ -699,20 +719,20 @@
   function onWidgetChanges(records: MutationRecord[]) {
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (!target || target.closest('[data-ozr], [data-ozr-empty]')) continue;
+      if (target === null || target.closest('[data-ozr], [data-ozr-empty]') !== null) continue;
       const search = target.closest<HTMLElement>(SEARCH);
-      if (search) {
-        if (record.attributeName === 'title' || [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(FRESH_FLAG) || node.querySelector(FRESH_FLAG)))) schedule(search);
+      if (search !== null) {
+        if (record.attributeName === 'title' || [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(FRESH_FLAG) || node.querySelector(FRESH_FLAG) !== null))) schedule(search);
         continue;
       }
       const widget = target.closest<HTMLElement>(FILTERS);
       const card = target instanceof HTMLElement && cards.has(target) ? target : target.closest<HTMLElement>(CARD);
       const grid = target.closest(GRID);
-      if (widget) schedule(widget);
-      else if (card) schedule(card);
-      else if (grid && target !== grid && record.type === 'attributes') schedule(target);
+      if (widget !== null) schedule(widget);
+      else if (card !== null) schedule(card);
+      else if (grid !== null && target !== grid && record.type === 'attributes') schedule(target);
       else for (const node of record.addedNodes) if (node instanceof HTMLElement) schedule(node);
-      if (record.removedNodes.length && grid) schedule();
+      if (record.removedNodes.length > 0 && grid !== null) schedule();
     }
   }
 
@@ -728,7 +748,7 @@
     let removed = false;
     for (const record of records) {
       const target = record.target;
-      if (!(target instanceof Element) || target.closest('[data-ozr], [data-ozr-empty]')) continue;
+      if (!(target instanceof Element) || target.closest('[data-ozr], [data-ozr-empty]') !== null) continue;
       if (record.type === 'attributes') {
         if (record.attributeName === 'data-widget') {
           if (!(target instanceof HTMLElement)) continue;
@@ -736,27 +756,27 @@
             observeWidget(target);
             schedule(target);
           } else if (observedWidgets.has(target)) removed = true;
-        } else if (target.matches(GRID) || target.querySelector(GRID)) schedule(target);
+        } else if (target.matches(GRID) || target.querySelector(GRID) !== null) schedule(target);
         continue;
       }
       for (const node of record.addedNodes) {
         if (!(node instanceof HTMLElement) || node.matches('[data-ozr], [data-ozr-empty]')) continue;
-        if (node.matches(WIDGETS) || node.querySelector(WIDGETS)) {
+        if (node.matches(WIDGETS) || node.querySelector(WIDGETS) !== null) {
           scan(node, WIDGETS, observeWidget);
           schedule(node);
-        } else if (node.matches(PRICE) || node.querySelector(PRICE)) schedule(node);
+        } else if (node.matches(PRICE) || node.querySelector(PRICE) !== null) schedule(node);
       }
       for (const node of record.removedNodes) {
         if (!(node instanceof Element) || node.matches('[data-ozr], [data-ozr-empty]')) continue;
-        if (node.matches(WIDGETS) || node.querySelector(WIDGETS)) removed = true;
-        else if (node.matches(PRICE) || node.querySelector(PRICE)) schedule();
+        if (node.matches(WIDGETS) || node.querySelector(WIDGETS) !== null) removed = true;
+        else if (node.matches(PRICE) || node.querySelector(PRICE) !== null) schedule();
       }
     }
     if (removed) {
       onWidgetChanges(widgetObserver.takeRecords());
       widgetObserver.disconnect();
       observedWidgets.clear();
-      if (activeRoot) scan(activeRoot, WIDGETS, observeWidget);
+      if (activeRoot !== null) scan(activeRoot, WIDGETS, observeWidget);
       schedule();
     }
   });
@@ -769,11 +789,11 @@
   function observeRoots(): void {
     rootObserver.disconnect();
     const anchor = activeRoot ?? routeRoot;
-    if (!activeRoot) {
-      if (anchor?.hasAttribute('data-server-rendered')) rootObserver.observe(anchor, { attributeFilter: ['data-server-rendered'] });
+    if (activeRoot === null) {
+      if (anchor?.hasAttribute('data-server-rendered') === true) rootObserver.observe(anchor, { attributeFilter: ['data-server-rendered'] });
       else rootObserver.observe(anchor ?? document, { childList: true, subtree: true });
     }
-    for (let parent = anchor?.parentNode; parent; parent = parent.parentNode)
+    for (let parent = anchor?.parentNode; parent != null; parent = parent.parentNode)
       rootObserver.observe(parent, { childList: true });
   }
 
@@ -783,7 +803,7 @@
     widgetObserver.disconnect();
     observedWidgets.clear();
     activeRoot = null;
-    if (frame) cancelAnimationFrame(frame);
+    if (frame !== 0) cancelAnimationFrame(frame);
     frame = 0;
     clearTimeout(timer);
     for (const root of panels.keys()) root.remove();
@@ -791,7 +811,7 @@
     for (const root of deliveryPanels.keys()) root.remove();
     deliveryPanels.clear();
     pageObserver.disconnect();
-    if (flow.size) setFlow(new Map());
+    if (flow.size > 0) setFlow(new Map());
     for (const card of cards.keys()) card.removeAttribute('data-ozr-hidden');
     cards.clear();
     knownDelivery.clear();
@@ -811,7 +831,7 @@
       routeRoot = app;
     }
     const root = document.getElementById('layoutPage');
-    if (!root || app?.hasAttribute('data-server-rendered')) { stop(true); observeRoots(); return; }
+    if (root === null || app?.hasAttribute('data-server-rendered') === true) { stop(true); observeRoots(); return; }
     if (activeRoot !== root) {
       stop(true);
       activeRoot = root;
@@ -823,7 +843,7 @@
   }
 
   addEventListener('resize', () => {
-    if (activeRoot) schedule(activeRoot);
+    if (activeRoot !== null) schedule(activeRoot);
   });
   let lastUrl = location.href;
   const navigate = () => {
@@ -833,8 +853,10 @@
     syncContext();
     frame = requestAnimationFrame(() => { frame = 0; start(); });
   };
-  const legacyNavigation = window.navigation ? undefined : new MutationObserver(navigate);
-  if (window.navigation) window.navigation.addEventListener('currententrychange', navigate);
+  const candidate: unknown = window.navigation;
+  const navigation = candidate instanceof EventTarget && typeof candidate.addEventListener === 'function' ? candidate : undefined;
+  const legacyNavigation = navigation === undefined ? new MutationObserver(navigate) : undefined;
+  if (navigation !== undefined) navigation.addEventListener('currententrychange', navigate);
   else addEventListener('popstate', navigate);
   const resume = () => {
     legacyNavigation?.observe(document, { childList: true, subtree: true, characterData: true, attributeFilter: ['hidden', 'aria-hidden', 'class', 'style', 'id', 'data-widget'] });

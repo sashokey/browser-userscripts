@@ -8,7 +8,7 @@ for (const artifact of artifacts) {
     withDom(artifact, listing(), '/category/supermarket-25000/', async (dom, code) => {
       const widget = await dom.find('[data-widget="filtersDesktop"]').element();
       const price = await dom.find('[filter-key="currency_price"]').element();
-      price.querySelectorAll('input').forEach(input => input.setAttribute('value', '12'));
+      price.querySelectorAll('input').forEach(input => { input.setAttribute('value', '12'); });
       widget.style.minHeight = '750px';
       dom.run(code);
       const toggle = dom.control('switch', 'За 30 минут');
@@ -16,7 +16,7 @@ for (const artifact of artifacts) {
       await dom.find('#card102[data-ozr-hidden]').waitFor();
       const control = await toggle.element();
       widget.style.removeProperty('min-height');
-      await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); }))));
       assert.ok(control.isConnected);
       assert.equal(dom.find('#card102').visible(), false);
       price.replaceWith(price.cloneNode(true));
@@ -31,11 +31,11 @@ for (const artifact of artifacts) {
     withDom(artifact, listing(), '/category/supermarket-25000/', async (dom, code) => {
       const price = await dom.find('[filter-key="currency_price"]').element();
       const inputs = price.querySelectorAll('input');
-      inputs.forEach(input => input.setAttribute('value', '12'));
+      inputs.forEach(input => { input.setAttribute('value', '12'); });
       dom.run(code);
-      await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+      await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => { resolve(); })));
       assert.equal(dom.find('[data-ozr]').count(), 0);
-      inputs.forEach(input => input.removeAttribute('value'));
+      inputs.forEach(input => { input.removeAttribute('value'); });
       await dom.control('spinbutton', 'Оценка от').waitFor();
       assert.equal(dom.find('[data-ozr]').count(), 3);
     }));
@@ -45,9 +45,9 @@ for (const artifact of artifacts) {
       const app = await dom.find('#__ozon').element();
       const widget = await dom.find('[data-widget="filtersDesktop"]').element();
       app.setAttribute('data-server-rendered', 'true');
-      widget.querySelectorAll('input').forEach(input => input.setAttribute('value', '12'));
+      widget.querySelectorAll('input').forEach(input => { input.setAttribute('value', '12'); });
       dom.run(code);
-      const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => resolve()));
+      const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => { resolve(); }));
       app.removeAttribute('data-server-rendered');
       await frame();
       await frame();
@@ -67,7 +67,7 @@ for (const artifact of artifacts) {
         const app = await dom.find('#__ozon').element();
         app.setAttribute('data-server-rendered', 'true');
         dom.run(code);
-        const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => resolve()));
+        const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => { resolve(); }));
         await frame();
         assert.equal(dom.find('[data-ozr]').count(), 0);
         const current = replaceApp ? app.cloneNode(true) : app;
@@ -92,10 +92,10 @@ for (const artifact of artifacts) {
       await dom.control('spinbutton', 'Оценка от').waitFor();
       await dom.evaluate(() => {
         const root = document.getElementById('layoutPage');
-        if (!root) throw new Error('Missing listing root');
+        if (root === null) throw new Error('Missing listing root');
         const replacement = root.cloneNode(true);
         if (!(replacement instanceof HTMLElement)) throw new Error('Missing replacement root');
-        replacement.querySelectorAll('[data-ozr], [data-ozr-empty]').forEach(node => node.remove());
+        replacement.querySelectorAll('[data-ozr], [data-ozr-empty]').forEach(node => { node.remove(); });
         const html = replacement.outerHTML;
         history.pushState({}, '', '/category/returned-456/');
         root.remove();

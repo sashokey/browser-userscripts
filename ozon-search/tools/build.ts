@@ -3,12 +3,13 @@ import { Script } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { build, formatMessages } from 'esbuild';
 import { minify } from 'terser';
+import ts from 'typescript';
 
 const name = 'ozon-search';
 const root = new URL('../', import.meta.url);
 const source = await readFile(new URL(name + '.src.ts', root), 'utf8');
 const metadata = source.match(/^\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/)?.[0];
-if (!metadata) throw new Error('Missing userscript metadata');
+if (metadata === undefined || metadata === '') throw new Error('Missing userscript metadata');
 const compiled = await build({
   entryPoints: [fileURLToPath(new URL(name + '.src.ts', root))],
   bundle: true,
@@ -19,21 +20,22 @@ const compiled = await build({
   treeShaking: true,
   logLevel: 'silent'
 });
-if (compiled.warnings.length) {
+if (compiled.warnings.length > 0) {
   const messages = await formatMessages(compiled.warnings, { kind: 'warning' });
   throw new Error('esbuild warnings:\n' + messages.join('\n'));
 }
 const code = compiled.outputFiles[0]?.text;
-if (!code) throw new Error('Compilation produced no executable code');
+if (code === undefined || code === '') throw new Error('Compilation produced no executable code');
 new Script(code);
 const result = await minify(code, { compress: { passes: 10 }, mangle: true, format: { comments: false } });
-if (!result.code) throw new Error('Minification produced no executable code');
+if (result.code === undefined || result.code === '') throw new Error('Minification produced no executable code');
 const output = metadata + '\n' + result.code + '\n';
 new Script(output);
 await mkdir(new URL('.build/', root), { recursive: true });
-const readable = await minify(code, { compress: false, mangle: false, format: { beautify: true, comments: false } });
-if (!readable.code) throw new Error('Compilation produced no readable code');
-const debug = metadata + '\n' + readable.code + '\n';
+const script = ts.createSourceFile(name + '.js', code, ts.ScriptTarget.ES2022);
+const readable = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed }).printFile(script);
+if (readable.trim() === '') throw new Error('Compilation produced no readable code');
+const debug = metadata + '\n' + readable;
 new Script(debug);
 await writeFile(new URL('.build/' + name + '.js', root), debug);
 const target = new URL(name + '.user.js', root);

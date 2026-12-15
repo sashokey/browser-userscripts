@@ -6,12 +6,12 @@ import { listing, product } from './fixtures/listing.ts';
 const food = '/category/supermarket-gotovye-blyuda-9521000/?miniapp=supermarket';
 
 function batch(start: number, ratings: string[]) {
-  const cards = ratings.map((rating, index) => product('card' + (start + index), rating, '100')).join('');
+  const cards = ratings.map((rating, index) => product('card' + String(start + index), rating, '100')).join('');
   return `<div style="width:100%"><div data-widget="tileGridDesktop"><div class="tiles">${cards}</div></div></div>`;
 }
 
 function page(top: number, content: string) {
-  return `<div style="position:absolute;transform:translateY(${top}px)"><div>${content}</div></div>`;
+  return `<div style="position:absolute;transform:translateY(${String(top)}px)"><div>${content}</div></div>`;
 }
 
 function separator(top: number) {
@@ -44,12 +44,12 @@ async function setRating(dom: Fixture, value: string) {
 }
 
 async function afterLayout(dom: Fixture) {
-  await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); }))));
 }
 
 function placement(dom: Fixture, id: number) {
-  const card = dom.window.document.getElementById('card' + id);
-  assert.ok(card);
+  const card = dom.window.document.getElementById('card' + String(id));
+  assert.ok(card !== null);
   const style = dom.window.getComputedStyle(card);
   const resolve = (value: string) => value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => style.getPropertyValue(name));
   return [resolve(style.gridColumnEnd), resolve(style.marginTop)];
@@ -95,7 +95,7 @@ for (const artifact of artifacts) {
       await setRating(dom, '4.8');
       const current = await dom.find('#card202').element();
       const grid = current.parentElement;
-      assert.ok(grid);
+      assert.ok(grid !== null);
       grid.innerHTML = product('card210', '4.2', '10');
       viewport.insertAdjacentHTML('beforeend',
         separator(904) + page(916, batch(401, ['4.9', '4.8', '4.8'])) +
@@ -122,7 +122,7 @@ for (const artifact of artifacts) {
       const reviews = dom.control('spinbutton', 'Отзывы от');
       await dom.find('#card104 svg + span').evaluate(span => {
         const count = span.parentElement?.nextElementSibling?.querySelector('span');
-        if (count) count.textContent = '10 отзывов';
+        if (count != null) count.textContent = '10 отзывов';
       });
       await reviews.fill('50');
       await reviews.press('Enter');
@@ -148,7 +148,7 @@ for (const artifact of artifacts) {
       assert.equal(placement(dom, 301)[1], '0px');
       const parked = viewport.querySelectorAll<HTMLElement>('[style*="-9999px"]');
       assert.equal(parked.length, 2);
-      parked.forEach((element, index) => { element.style.transform = `translateY(${440 + index * 12}px)`; });
+      parked.forEach((element, index) => { element.style.transform = `translateY(${String(440 + index * 12)}px)`; });
       await afterLayout(dom);
       assert.deepEqual(placement(dom, 301), ['7', '-429px']);
     }));
