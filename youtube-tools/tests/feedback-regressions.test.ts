@@ -402,6 +402,136 @@ for (const host of hosts) {
     ));
 }
 
+const relatedSave = {
+  related: true,
+  menu: { rows: watchRows },
+  prepare: registerIcons,
+};
+
+function reportPlaylistState(fixture: Fixture, entity: string, value: boolean) {
+  const key = encodeURIComponent(btoa("\x0a\x13" + entity + "\x10\x01"));
+  const update = {
+    entityKey: key,
+    type: "ENTITY_MUTATION_TYPE_REPLACE",
+    payload: { booleanEntity: { key, value } },
+  };
+  fixture.element("ytd-app").dispatchEvent(
+    new fixture.window.CustomEvent("yt-action", {
+      bubbles: true,
+      detail: {
+        actionName: "yt-forward-redux-action-to-live-chat-iframe",
+        args: [{ type: "ENTITY_LOADED", payload: [update] }],
+      },
+    }),
+  );
+}
+
+async function saveRelated(fixture: Fixture) {
+  const button = await action(fixture, "alpha", watchLater);
+  button.click();
+  await fixture.until(
+    () => fixture.element("#alpha").dataset["nativeClicks"] === "1",
+  );
+  await fixture.settle();
+  return button;
+}
+
+void test("Related replaces only the confirmed Watch Later clock and blocks duplicate saves", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const target = fixture.element("#alpha");
+      const clock = buttonPaths(fixture)[0];
+      assert.ok(clock);
+      const button = await saveRelated(fixture);
+      reportPlaylistState(fixture, "GATP_WL_fixture0002", true);
+      reportPlaylistState(fixture, "GATP_PL_fixture0001", true);
+      reportPlaylistState(fixture, "GATP_WL_fixture0001", false);
+      assert.equal(buttonPaths(fixture)[0], clock);
+      assert.notEqual(button.getAttribute("aria-pressed"), "true");
+      reportPlaylistState(fixture, "GATP_WL_fixture0001", true);
+      fixture.signal(button, "pointerover");
+      await fixture.settle();
+      assert.equal(button.getAttribute("aria-pressed"), "true");
+      assert.ok(buttonPaths(fixture)[0]);
+      assert.notEqual(buttonPaths(fixture)[0], clock);
+      button.click();
+      button.dispatchEvent(
+        new fixture.window.KeyboardEvent("keydown", { key: "Enter" }),
+      );
+      await fixture.settle();
+      assert.equal(target.dataset["menuOpens"], "1");
+      assert.equal(target.dataset["nativeClicks"], "1");
+    },
+    relatedSave,
+  ));
+
+void test("Related restores the clock when a saved card is reused for another video", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const clock = buttonPaths(fixture)[0];
+      const button = await saveRelated(fixture);
+      reportPlaylistState(fixture, "GATP_WL_fixture0001", true);
+      assert.equal(button.getAttribute("aria-pressed"), "true");
+      fixture.element("#alpha a").setAttribute("href", "/watch?v=fixture0002");
+      setInlineMenu(fixture.element("#alpha"), {
+        actions: [
+          {
+            label: watchLater,
+            icon: "WATCH_LATER",
+            command: saveRow(watchLater, "WL", [
+              { ...addVideo, addedVideoId: "fixture0002" },
+            ]).modelCommand,
+          },
+        ],
+      });
+      await fixture.settle();
+      assert.equal(buttonPaths(fixture)[0], clock);
+      assert.notEqual(button.getAttribute("aria-disabled"), "true");
+    },
+    relatedSave,
+  ));
+
+void test("Related suppresses pending clicks and allows retry after a missing confirmation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const button = await saveRelated(fixture);
+      button.click();
+      await fixture.settle();
+      assert.equal(fixture.element("#alpha").dataset["menuOpens"], "1");
+      t.mock.timers.tick(10000);
+      reportPlaylistState(fixture, "GATP_WL_fixture0001", true);
+      assert.notEqual(button.getAttribute("aria-pressed"), "true");
+      button.click();
+      await fixture.until(
+        () => fixture.element("#alpha").dataset["nativeClicks"] === "2",
+      );
+    },
+    relatedSave,
+  );
+});
+
+void test("Related releases pending Watch Later state on navigation", () =>
+  feedback(
+    "www.youtube.com",
+    async (fixture) => {
+      const button = await saveRelated(fixture);
+      assert.equal(button.getAttribute("aria-busy"), "true");
+      fixture.navigate("/watch?v=fixture0008");
+      reportPlaylistState(fixture, "GATP_WL_fixture0001", true);
+      assert.notEqual(button.getAttribute("aria-pressed"), "true");
+      assert.equal(button.hasAttribute("aria-busy"), false);
+      button.click();
+      await fixture.until(
+        () => fixture.element("#alpha").dataset["nativeClicks"] === "2",
+      );
+    },
+    relatedSave,
+  ));
+
 void test("a recycled card loses Watch Later when the menu still targets the old video", () =>
   feedback(
     "www.youtube.com",

@@ -618,10 +618,12 @@ function sameRoute(route: string, popup?: Element): boolean {
 export function createFeedbackMenu<Card extends FeedbackTarget>({
   isCurrent,
   refreshActions,
+  startSave,
   unavailable,
 }: {
   isCurrent: (item: Card) => boolean;
   refreshActions: (item: Card) => void;
+  startSave: (item: Card, button: HTMLButtonElement) => void;
   unavailable: (button: HTMLButtonElement) => void;
 }) {
   let operation: Operation<Card> | undefined;
@@ -645,7 +647,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
     button: HTMLButtonElement,
     action: Action,
   ): Promise<void> {
-    if (operation || !activeRoute()) return;
+    if (operation || !activeRoute() || button.matches(disabled)) return;
     refreshActions(item);
     if (button.hidden) return;
     const trigger = item.element.querySelector(triggerSelector);
@@ -755,6 +757,7 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
         return;
       }
       closing = true;
+      if (action === "watchLater" && !mobile) startSave(item, button);
       entry.click();
       await releaseMenu();
       if (action === "watchLater") return;

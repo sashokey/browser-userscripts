@@ -9,6 +9,7 @@ import {
 } from "./dom.ts";
 import { message } from "./language.ts";
 import { feedbackIcons } from "./feedback-icons.ts";
+import { waitForWatchLater } from "./watch-later.ts";
 import {
   actions,
   activeRoute,
@@ -98,6 +99,7 @@ const styles = `
   ${mobile ? `.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto;padding:${panelPadding}px;pointer-events:auto}` : "@media(hover:none),(pointer:coarse){.ytt-feedback{opacity:1;visibility:visible;--ytt-feedback-hit:auto}}"}
   button.ytt-action{position:relative;box-sizing:border-box;display:grid;place-items:center;width:${actionSize}px;height:${actionSize}px;padding:0;border:0;border-radius:50%;color:var(--yt-spec-static-white,#fff);cursor:pointer;pointer-events:var(--ytt-feedback-hit,none)}
   button.ytt-action[hidden]{display:none!important}
+  button.ytt-action[aria-disabled=true]{cursor:default}
   :where(button.ytt-action){background-color:rgba(0,0,0,.3)}
   :where(button.ytt-action:hover,button.ytt-action:active){background-color:rgba(40,40,40,.4)}
   button.ytt-action:focus-visible{outline:2px solid var(--yt-spec-static-white,#fff);outline-offset:2px;box-shadow:0 0 0 2px #171717}
@@ -260,10 +262,13 @@ export function feedback(): void {
   GM_addStyle(styles);
   app((root, signal) => {
     const items = new Map<Element, Item>();
+    const resetSaves = new Map<Item, () => void>();
     const renderIcon = feedbackIcons(signal, (action, path) => {
       const index = actions.indexOf(action);
       for (const item of items.values()) {
-        item.panel.children.item(index)?.replaceChildren(svg(path));
+        const button = item.panel.children.item(index);
+        if (button?.getAttribute("aria-pressed") === "true") continue;
+        button?.replaceChildren(svg(path));
         schedulePosition(item);
       }
     });
@@ -667,6 +672,45 @@ export function feedback(): void {
       );
     }
 
+    function startSave(item: Item, button: HTMLButtonElement): void {
+      const { href } = item.anchor;
+      const video = new URL(href).searchParams.get("v");
+      if (!video) return;
+      const saveRoute = location.href;
+      clearNotice(button);
+      button.setAttribute("aria-busy", "true");
+      button.setAttribute("aria-disabled", "true");
+      const stop = waitForWatchLater(video, confirm, reset);
+      resetSaves.set(item, reset);
+
+      function confirm(): void {
+        if (
+          !button.isConnected ||
+          item.anchor.href !== href ||
+          location.href !== saveRoute
+        )
+          return reset();
+        button.removeAttribute("aria-busy");
+        button.setAttribute("aria-pressed", "true");
+        button.replaceChildren(
+          svg("M4 12.5 9.5 18 21 6.5 19.5 5 9.5 15 5.5 11Z"),
+        );
+        schedulePosition(item);
+      }
+
+      function reset(): void {
+        stop();
+        resetSaves.delete(item);
+        button.removeAttribute("aria-busy");
+        button.removeAttribute("aria-disabled");
+        if (button.hasAttribute("aria-pressed")) {
+          button.removeAttribute("aria-pressed");
+          button.replaceChildren(renderIcon("watchLater") ?? button.title);
+          schedulePosition(item);
+        }
+      }
+    }
+
     const menu = createFeedbackMenu<Item>({
       isCurrent: (item) =>
         items.get(item.element) === item &&
@@ -675,10 +719,12 @@ export function feedback(): void {
         !item.element.closest(historyRenderer) &&
         item.element.querySelector(thumbnail) === item.anchor,
       refreshActions,
+      startSave,
       unavailable,
     });
 
     function remove(item: Item): void {
+      resetSaves.get(item)?.();
       if (hovered?.item === item) setHovered();
       item.nativeSurface?.observer.disconnect();
       thumbnails?.unobserve(item.surface);
@@ -803,6 +849,7 @@ export function feedback(): void {
           old.panel.parentElement === element
         ) {
           if (old.href !== anchor.href) {
+            resetSaves.get(old)?.();
             old.href = anchor.href;
             for (const button of old.panel.children) {
               if (button instanceof HTMLButtonElement && notices.has(button))
@@ -974,6 +1021,7 @@ export function feedback(): void {
     function sync(): void {
       menu.checkRoute();
       if (location.href !== route) {
+        resetSaves.forEach((reset) => reset());
         route = location.href;
         setHovered();
       }
