@@ -84,7 +84,7 @@
   `;
   document.head.append(style);
   const empty = document.createElement('div');
-  empty.dataset.ozrEmpty = '';
+  empty.dataset['ozrEmpty'] = '';
   empty.setAttribute('role', 'status');
   empty.hidden = true;
 
@@ -119,7 +119,7 @@
     input.setAttribute('role', 'switch');
     input.checked = checked;
     const track = document.createElement('span');
-    track.dataset.ozrSwitch = '';
+    track.dataset['ozrSwitch'] = '';
     track.setAttribute('aria-hidden', 'true');
     label.title = tooltip;
     label.append(title, input, track);
@@ -161,8 +161,8 @@
     for (const [anchor, prepend] of anchors) {
       if ([...deliveryPanels.values()].some(p => p.anchor === anchor)) continue;
       const root = document.createElement('div');
-      root.dataset.ozr = '';
-      root.dataset.ozrDelivery = '';
+      root.dataset['ozr'] = '';
+      root.dataset['ozrDelivery'] = '';
       const input = appendSwitch(root, 'За 30 минут', freshOnly, 'Показывать только товары с меткой «За 30 минут». Итоговые доставки определяет Ozon в корзине.');
       input.addEventListener('change', () => {
         freshOnly = input.checked;
@@ -405,7 +405,7 @@
     if (!panel) {
       const root = block.cloneNode(false);
       if (!(root instanceof HTMLElement)) return anchor;
-      root.dataset.ozr = '';
+      root.dataset['ozr'] = '';
       root.removeAttribute('id');
       root.setAttribute('role', 'group');
       root.setAttribute('aria-label', offset ? 'Количество отзывов' : 'Оценка товара');
@@ -420,13 +420,13 @@
       copy.removeAttribute('filter-key');
       copy.removeAttribute('filterkey');
       copy.removeAttribute('type');
-      copy.dataset.ozrRange = '';
+      copy.dataset['ozrRange'] = '';
       copy.querySelectorAll('input[type="range"]').forEach(el => el.parentElement?.remove());
       const body = range.parentElement === block ? copy : range.parentElement?.cloneNode(false);
       if (!(body instanceof HTMLElement)) return anchor;
       if (body !== copy) body.append(copy);
       const error = document.createElement('div');
-      error.dataset.ozrError = '';
+      error.dataset['ozrError'] = '';
       error.id = ID + '-error-' + ++serial;
       error.setAttribute('aria-live', 'polite');
       const inputs = [...copy.querySelectorAll('input')];
@@ -446,7 +446,7 @@
         else input.setAttribute('aria-valuemax', '5');
         input.setAttribute('aria-describedby', error.id);
         const field = input.parentElement?.parentElement;
-        if (field) field.dataset.ozrField = '';
+        if (field) field.dataset['ozrField'] = '';
       });
       root.append(heading, body, error);
       panel = { root, price: block, range, inputs, error, offset };
@@ -523,7 +523,7 @@
     }
     for (const [node, role] of next) {
       if (typeof role === 'string') {
-        if (node.dataset.ozrFlow !== role) node.dataset.ozrFlow = role;
+        if (node.dataset['ozrFlow'] !== role) node.dataset['ozrFlow'] = role;
       } else {
         const lift = -role.height + 'px', end = String(role.used + role.span + 1);
         if (node.style.getPropertyValue('--ozr-lift') !== lift) node.style.setProperty('--ozr-lift', lift);
@@ -545,7 +545,7 @@
         continue;
       }
       const widget = page.querySelector<HTMLElement>('[data-widget]');
-      pages.push({ page, widget, top, order: pageOrder.get(page) ?? Infinity, separator: widget?.dataset.widget === 'separator' });
+      pages.push({ page, widget, top, order: pageOrder.get(page) ?? Infinity, separator: widget?.dataset['widget'] === 'separator' });
     }
     pages.sort((a, b) => a.top - b.top || a.order - b.order || Number(b.separator) - Number(a.separator));
     pages.forEach(({ page }, index) => pageOrder.set(page, index));
@@ -560,6 +560,7 @@
     const span = Number(getComputedStyle(first).gridColumnStart.match(/^span (\d+)$/)?.[1]);
     const height = parseFloat(getComputedStyle(last).height);
     if (span && count > span && count % span === 0 && height > 0) return { tracks, count, span, height };
+    return undefined;
   }
 
   function packRows(paginator: Element) {

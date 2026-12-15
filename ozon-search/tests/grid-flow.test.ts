@@ -56,6 +56,15 @@ function placement(dom: Fixture, id: number) {
 }
 
 for (const artifact of artifacts) {
+  void test(`${artifact}: leaves page boundaries intact when cards do not divide the grid evenly`, () =>
+    withPaginator(artifact, async (dom, viewport) => {
+      dom.addStyle('.tile-root { grid-column-start:span 5 }');
+      await setRating(dom, '4.8');
+      await dom.find('#card201[data-ozr-hidden]').waitFor();
+      assert.equal(placement(dom, 202)[1], '0px');
+      assert.equal(dom.window.getComputedStyle(viewport).overflow, 'hidden');
+    }));
+
   void test(`${artifact}: fills three free slots in the previous Ozon row and restores the original layout`, () =>
     withPaginator(artifact, async (dom, viewport) => {
       const { document } = dom.window;

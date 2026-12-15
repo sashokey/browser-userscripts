@@ -92,7 +92,7 @@ for (const artifact of artifacts) {
     const { document } = dom.window;
     const root = await dom.find('#layoutPage').element();
     const grid = document.createElement('main');
-    grid.dataset.widget = 'tileGridDesktop';
+    grid.dataset['widget'] = 'tileGridDesktop';
     grid.innerHTML = product('card106', '4.1', '250') + product('card107', '5', '20');
     const reads = new Set<string>();
     const getStyle = dom.window.getComputedStyle.bind(dom.window);
@@ -122,15 +122,15 @@ for (const artifact of artifacts) {
   void test(`${artifact}: preserves simultaneous rating changes when a grid widget is replaced`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
     const grid = dom.window.document.createElement('section');
-    grid.dataset.widget = 'tileGridDesktop';
+    grid.dataset['widget'] = 'tileGridDesktop';
     grid.innerHTML = product('card106', '4.1', '250');
     (await dom.find('#layoutPage').element()).append(grid);
     await visibleCards(dom, ['card104']);
     const rating = await dom.find('#card101 svg + span').element();
-    grid.dataset.widget = 'unrelated';
+    grid.dataset['widget'] = 'unrelated';
     rating.textContent = '4.9';
     await visibleCards(dom, ['card101', 'card104', 'card106']);
-    grid.dataset.widget = 'tileGridDesktop';
+    grid.dataset['widget'] = 'tileGridDesktop';
     await visibleCards(dom, ['card101', 'card104']);
   }));
 
@@ -298,7 +298,7 @@ for (const artifact of artifacts) {
     assert.deepEqual(await gridMinHeights(), naturalHeights);
   }, { prepare: dom => dom.find('[data-widget="tileGridDesktop"]').evaluate((grid, html) => {
     const earlierGrid = document.createElement('div');
-    earlierGrid.dataset.widget = 'tileGridDesktop';
+    earlierGrid.dataset['widget'] = 'tileGridDesktop';
     earlierGrid.innerHTML = html;
     grid.before(earlierGrid);
   }, product('card106', '4.1', '100')) }));
