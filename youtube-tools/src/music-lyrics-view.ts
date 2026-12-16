@@ -25,6 +25,8 @@ const cueContinuityLimit = 120;
 export function styleLyrics(): void {
   GM_addStyle(`
     ytmusic-tab-renderer[${activeLyricsPanel}] { position:relative; overflow:hidden!important }
+    ytmusic-tab-renderer[${activeLyricsPanel}] > ytmusic-section-list-renderer,
+    ytmusic-tab-renderer[${activeLyricsPanel}] ytmusic-message-renderer { display:none!important }
     [${activeLyricsPanel}] ${shelfSelector} { position:absolute; inset:auto 0 0; pointer-events:none }
     [${activeLyricsPanel}] ${shelfSelector} :is(.description,#description-button,.footer) { display:none!important }
     [${pendingLyricsPanel}] { position:relative }
@@ -242,6 +244,35 @@ function watchPosition(
   refresh();
 }
 
+function nativeDescriptions(panel: HTMLElement) {
+  return [...panel.querySelectorAll(`${shelfSelector} .description`)];
+}
+
+export function nativeLyricsState(
+  panel: HTMLElement,
+  observer: MutationObserver,
+) {
+  panel.removeAttribute(pendingLyricsPanel);
+  const descriptions = nativeDescriptions(panel);
+  if (descriptions.length === 0)
+    return panel.querySelector("ytmusic-message-renderer") === null
+      ? "pending"
+      : "missing";
+  for (const element of descriptions)
+    observer.observe(element, {
+      subtree: true,
+      characterData: true,
+      attributeFilter: ["style", "class"],
+    });
+  const readable = descriptions.some(
+    (element) =>
+      element.textContent.trim() !== "" &&
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility === "visible",
+  );
+  return readable ? "ready" : "missing";
+}
+
 export function followPlainLyrics(
   panel: HTMLElement,
   video: HTMLVideoElement,
@@ -296,9 +327,9 @@ export function followPlainLyrics(
       clearRemainder();
       following.setViewport(viewport);
     }
-    const text = [
-      ...panel.querySelectorAll(`${shelfSelector} .description`),
-    ].find((element) => element.getClientRects().length > 0);
+    const text = nativeDescriptions(panel).find(
+      (element) => element.getClientRects().length > 0,
+    );
     if (text !== undefined && viewport.clientHeight > 0) {
       const offset = (name: string) => {
         const value = parseFloat(panel.style.getPropertyValue(name));

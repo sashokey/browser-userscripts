@@ -4,6 +4,7 @@ import type { TimedLyric } from "./music-lyrics-data.ts";
 import {
   activeLyricsPanel,
   followPlainLyrics,
+  nativeLyricsState,
   pendingLyricsPanel,
   plainLyricsPanel,
   renderLyrics,
@@ -20,6 +21,8 @@ type Lookup = {
   id: string;
   controller: AbortController;
   available?: boolean;
+  browseId?: string;
+  nativeTimer?: number | "expired";
   result?: Result;
   requestedTab?: HTMLElement;
 };
@@ -104,8 +107,12 @@ export function musicLyrics(
   let transition:
     { panel: HTMLElement; until: number; timer: number } | undefined;
   const observer = new MutationObserver(refresh);
+  const nativeObserver = new MutationObserver(refresh);
 
   function stopLookup(): void {
+    nativeObserver.disconnect();
+    if (typeof lookup?.nativeTimer === "number")
+      window.clearTimeout(lookup.nativeTimer);
     lookup?.controller.abort();
     lookup = undefined;
   }
@@ -160,9 +167,10 @@ export function musicLyrics(
       id,
       version,
       request.controller.signal,
-      (available) => {
+      (available, browseId) => {
         if (lookup !== request) return;
         request.available = available;
+        request.browseId = browseId;
         refresh();
       },
       timeout,
@@ -198,10 +206,7 @@ export function musicLyrics(
       pendingLyricsPanel,
       request.result === undefined && request.available !== false,
     );
-    const plain =
-      request.result !== undefined &&
-      lyrics === undefined &&
-      request.available !== false;
+    const plain = request.result !== undefined && lyrics === undefined;
     panel.toggleAttribute(plainLyricsPanel, plain);
     if (plain) {
       presentation.updatePlain ??= followPlainLyrics(
@@ -272,6 +277,37 @@ export function musicLyrics(
 
     return { video, id, tabs, lyricsSelected, queueSelected, panel };
   }
+
+  function nativeFallback(panel: HTMLElement, request: Lookup) {
+    const endpoint = read(
+      panel,
+      "data",
+      "endpoint",
+      "browseEndpoint",
+      "browseId",
+    );
+    if (
+      typeof endpoint === "string" &&
+      endpoint !== "" &&
+      endpoint !== request.browseId
+    )
+      return "missing";
+    const state = nativeLyricsState(panel, nativeObserver);
+    if (state !== "pending") {
+      if (typeof request.nativeTimer === "number")
+        window.clearTimeout(request.nativeTimer);
+      delete request.nativeTimer;
+      return state;
+    }
+    if (endpoint !== request.browseId || request.nativeTimer === "expired")
+      return "missing";
+    request.nativeTimer ??= window.setTimeout(() => {
+      request.nativeTimer = "expired";
+      refresh();
+    }, lyricsTimeout);
+    return "pending";
+  }
+
   function refresh(): void {
     const { video, id, tabs, lyricsSelected, queueSelected, panel } =
       currentPanel();
@@ -290,10 +326,23 @@ export function musicLyrics(
     }
     const timeout = finishTransition();
     const request = lookup?.id === id ? lookup : startLookup(id, timeout);
-    if (request.available === false && tabs !== undefined && lyricsSelected) {
-      stopPresentation();
-      select(request, tabs.queue);
-    } else if (panel !== undefined) {
+    nativeObserver.disconnect();
+    if (request.available === false) {
+      const state =
+        panel === undefined ? "missing" : nativeFallback(panel, request);
+      if (state !== "ready") {
+        stopPresentation();
+        if (
+          tabs !== undefined &&
+          lyricsSelected &&
+          (state === "missing" ||
+            tabs.lyrics.getAttribute("aria-disabled") === "true")
+        )
+          select(request, tabs.queue);
+        return;
+      }
+    }
+    if (panel !== undefined) {
       show(panel, video, request);
     } else {
       stopPresentation();

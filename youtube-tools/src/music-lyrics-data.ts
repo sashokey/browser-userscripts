@@ -80,7 +80,7 @@ export async function fetchTimedLyrics(
   videoId: string,
   webVersion: string,
   lifetime: AbortSignal,
-  onAvailability?: (available: boolean) => void,
+  onAvailability?: (available: boolean, browseId: string) => void,
   timeout = lyricsTimeout,
 ): Promise<TimedLyric[] | undefined> {
   if (!/^[\w-]{11}$/.test(videoId) || !/^\d+(?:\.\d+)+$/.test(webVersion))
@@ -118,7 +118,7 @@ export async function fetchTimedLyrics(
       if (typeof browseId !== "string" || !/^MPLY[\w-]+$/.test(browseId))
         continue;
       const available = readField(renderer, "unselectable") !== true;
-      onAvailability?.(available);
+      onAvailability?.(available, browseId);
       if (!available) return;
       const lyrics = await request(
         "browse",

@@ -75,6 +75,36 @@ const mutations: readonly Mutation[] = [
     title:
       "verified audio metadata permits a track with an unspecified queue type",
   },
+  {
+    project: "youtube-tools",
+    source: "src/music-lyrics-view.ts",
+    original: "ytmusic-message-renderer { display:none!important }",
+    replacement: "ytmusic-message-renderer { display:block!important }",
+    test: "music-lyrics-dom",
+    reason: "Late placeholder stays hidden",
+    title:
+      "Music hides a late native message across replacements without losing scroll or attribution",
+  },
+  {
+    project: "youtube-tools",
+    source: "src/music-lyrics-view.ts",
+    original: "> ytmusic-section-list-renderer,",
+    replacement: "> ytmusic-section-list-renderer[hidden],",
+    test: "music-lyrics-dom",
+    reason: "Native section must not overlap synchronized lines",
+    title:
+      "Music confines a redrawn native section to its own tab while lyrics are active",
+  },
+  {
+    project: "youtube-tools",
+    source: "src/music-lyrics-view.ts",
+    original: 'readable ? "ready" : "missing"',
+    replacement: 'readable ? "missing" : "ready"',
+    test: "music-lyrics-dom",
+    reason: "Native words retain their reading style",
+    title:
+      "Music styles native lyrics when the timing service reports them unavailable",
+  },
 ];
 
 function execute(cwd: string, args: string[], env = process.env) {
