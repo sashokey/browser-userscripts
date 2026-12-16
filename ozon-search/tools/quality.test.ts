@@ -55,6 +55,19 @@ void test('typecheck rejects control-flow, override, index and unused code viola
   assert.match(output, /TS6133: 'parameter'/);
 });
 
+void test('typecheck rejects broken declaration files', async t => {
+  const reject = await fixture(t, 'export declare const item: MissingProduct;', 'probe.d.ts');
+  assert.match(reject('npm', 'run', 'typecheck'), /TS2304: Cannot find name 'MissingProduct'/);
+});
+
+void test('a script without grants gets no extension or user agent declarations', async t => {
+  const reject = await fixture(t, 'void [GM_getValue, unsafeWindow, chrome, browser, navigator.userAgentData];');
+  const output = reject('npm', 'run', 'typecheck');
+  for (const name of ['GM_getValue', 'unsafeWindow', 'chrome', 'browser'])
+    assert.ok(output.includes("Cannot find name '" + name + "'"), output);
+  assert.match(output, /Property 'userAgentData' does not exist/);
+});
+
 void test('lint fails on a single warning', async t => {
   const reject = await fixture(t, 'debugger;');
   const output = reject('npm', 'run', 'lint', '--', '--rule', 'no-debugger:warn');
@@ -150,6 +163,7 @@ function lintOverride(options: object) {
 }
 
 for (const [name, configure, diagnostic] of [
+  ['skipping declaration checks', compilerOverride({ compilerOptions: { skipLibCheck: true } }), /skipLibCheck/],
   [
     'weakening an inherited strict compiler flag',
     compilerOverride({

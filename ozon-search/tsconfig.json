@@ -8,11 +8,7 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "types": [
-      "node",
-      "@violentmonkey/types",
-      "user-agent-data-types"
-    ],
+    "types": ["node"],
     "strict": true,
     "noImplicitReturns": true,
     "noPropertyAccessFromIndexSignature": true,
@@ -22,7 +18,7 @@
     "noUnusedParameters": true,
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
-    "skipLibCheck": true,
+    "skipLibCheck": false,
     "erasableSyntaxOnly": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,

@@ -17,7 +17,14 @@ function checkedFiles(): string[] {
     }
   );
   assert.ok(project !== undefined);
-  const { options, fileNames } = project;
+  checkCompilerOptions(project.options);
+  const included = new Set(project.fileNames);
+  const files = ts.sys.readDirectory(process.cwd(), ['.ts'], ['node_modules', '.build']);
+  for (const file of files) assert.ok(included.has(file), relative(process.cwd(), file) + ' missing from TypeScript');
+  return files;
+}
+
+function checkCompilerOptions(options: ts.CompilerOptions) {
   assert.equal(options.noCheck === true, false, 'noCheck');
   for (const flag of [
     'strict',
@@ -30,7 +37,6 @@ function checkedFiles(): string[] {
     'noUnusedParameters',
     'exactOptionalPropertyTypes',
     'erasableSyntaxOnly',
-    'skipLibCheck',
     'noEmit',
     'verbatimModuleSyntax',
     'forceConsistentCasingInFileNames'
@@ -49,13 +55,8 @@ function checkedFiles(): string[] {
     'noUncheckedSideEffectImports'
   ] as const)
     assert.notEqual(options[flag], false, flag);
-  for (const flag of ['allowJs', 'allowUnreachableCode', 'allowUnusedLabels'] as const)
+  for (const flag of ['allowJs', 'allowUnreachableCode', 'allowUnusedLabels', 'skipLibCheck'] as const)
     assert.equal(options[flag], false, flag);
-
-  const included = new Set(fileNames);
-  const files = ts.sys.readDirectory(process.cwd(), ['.ts'], ['node_modules', '.build']);
-  for (const file of files) assert.ok(included.has(file), relative(process.cwd(), file) + ' missing from TypeScript');
-  return files;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
