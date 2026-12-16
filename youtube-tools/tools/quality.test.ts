@@ -3,7 +3,9 @@ import { spawnSync } from "node:child_process";
 import {
   appendFile,
   cp,
+  mkdir,
   mkdtemp,
+  readFile,
   rename,
   rm,
   symlink,
@@ -85,6 +87,74 @@ void test("typecheck rejects control-flow, override, index and unused code viola
   assert.match(output, /TS6133: 'local'/);
   assert.match(output, /TS6133: 'parameter'/);
 });
+
+void test("typecheck rejects broken declaration files", async (t) => {
+  const reject = await fixture(
+    t,
+    "export declare const v: MissingVideo;",
+    "probe.d.ts",
+  );
+  assert.match(
+    reject("npm", "run", "typecheck"),
+    /TS2304: Cannot find name 'MissingVideo'/,
+  );
+});
+
+void test("typecheck excludes declarations outside the userscript grants", async (t) => {
+  const names = [
+    "GM_cookie",
+    "GM_download",
+    "GM_info",
+    "GM",
+    "chrome",
+    "browser",
+  ];
+  const reject = await fixture(t, "void [" + names.join(", ") + "];");
+  const output = reject("npm", "run", "typecheck");
+  for (const name of names)
+    assert.ok(output.includes("Cannot find name '" + name + "'"), output);
+});
+
+void test("a new GM_info grant brings its external types without unrelated globals", async (t) => {
+  const reject = await fixture(
+    t,
+    'void GM_info.userAgentData?.getHighEntropyValues(["model"]); void GM_cookie;',
+    "probe.ts",
+    async (cwd) => {
+      const source = join(cwd, "youtube-tools.src.ts");
+      const original = await readFile(source, "utf8");
+      await writeFile(
+        source,
+        original.replace("@grant", "@grant GM_info\n// @grant"),
+      );
+    },
+  );
+  const output = reject("npm", "run", "typecheck");
+  assert.match(output, /Cannot find name 'GM_cookie'/);
+  assert.equal(output.match(/error TS/g)?.length, 1, output);
+});
+
+for (const command of ["typecheck", "lint"]) {
+  void test(
+    command + " rejects an unknown grant despite stale declarations",
+    async (t) => {
+      const reject = await fixture(t, "", "probe.ts", async (cwd) => {
+        const source = join(cwd, "youtube-tools.src.ts");
+        const original = await readFile(source, "utf8");
+        await writeFile(
+          source,
+          original.replace(/@grant\s+GM_addStyle/, "@grant GM_missing"),
+        );
+        await mkdir(join(cwd, ".build"));
+        await writeFile(
+          join(cwd, ".build/violentmonkey.d.ts"),
+          "declare const GM_missing: string;",
+        );
+      });
+      assert.match(reject("npm", "run", command), /Unknown grant.*GM_missing/);
+    },
+  );
+}
 
 void test("lint fails on a single warning", async (t) => {
   const reject = await fixture(t, "debugger;");
@@ -211,6 +281,11 @@ function lintOverride(options: object) {
 }
 
 for (const [name, configure, diagnostic] of [
+  [
+    "skipping declaration checks",
+    compilerOverride({ compilerOptions: { skipLibCheck: true } }),
+    /skipLibCheck/,
+  ],
   [
     "weakening an inherited strict compiler flag",
     compilerOverride({

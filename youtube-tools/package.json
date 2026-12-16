@@ -6,19 +6,17 @@
     "node": ">=24.11.0"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint \"**/*.ts\" --max-warnings 0",
+    "typecheck": "node tools/extract-types.ts && tsc --noEmit",
+    "lint": "node tools/extract-types.ts && eslint \"**/*.ts\" --max-warnings 0",
     "build": "node tools/check-settings.ts && npm run typecheck && npm run lint && node tools/build.ts",
     "check:build": "npm run build -- --check",
     "test": "npm run check:build && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.user.js node --test tests/*.test.ts && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.debug.js node --test tests/*.test.ts",
-    "check": "npm test && node --test tools/quality.test.ts"
+    "check": "npm test && node --test tools/*.test.ts"
   },
   "devDependencies": {
-    "@types/firefox-webext-browser": "143.0.0",
     "@types/jsdom": "30.0.0",
     "@types/node": "24.19.2",
     "@violentmonkey/types": "0.3.4",
-    "chrome-types": "0.1.461",
     "esbuild": "0.28.2",
     "eslint": "10.14.0",
     "jiti": "2.7.0",

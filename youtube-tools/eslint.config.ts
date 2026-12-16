@@ -1,8 +1,8 @@
-import { defineConfig } from "eslint/config";
+import { defineConfig, globalIgnores } from "eslint/config";
 import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 
-export default defineConfig({
+export default defineConfig(globalIgnores([".build/violentmonkey.d.ts"]), {
   files: ["**/*.ts"],
   extends: tseslint.configs.strictTypeChecked,
   languageOptions: {

@@ -32,7 +32,6 @@ function checkedFiles(): string[] {
     "noUnusedParameters",
     "exactOptionalPropertyTypes",
     "erasableSyntaxOnly",
-    "skipLibCheck",
     "noEmit",
     "verbatimModuleSyntax",
     "forceConsistentCasingInFileNames",
@@ -55,6 +54,7 @@ function checkedFiles(): string[] {
     "allowJs",
     "allowUnreachableCode",
     "allowUnusedLabels",
+    "skipLibCheck",
   ] as const)
     assert.equal(options[flag], false, flag);
 
