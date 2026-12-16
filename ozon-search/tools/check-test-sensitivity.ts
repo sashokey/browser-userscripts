@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -32,8 +32,9 @@ async function run(name: string, input: string, expectedFailure?: string): Promi
 }
 
 try {
+  await symlink(fileURLToPath(new URL('node_modules/', root)), temporary + '/node_modules', 'dir');
   const source = await readFile(new URL('ozon-search.src.ts', root), 'utf8');
-  for (const file of ['package.json', 'tsconfig.json', 'eslint.config.ts', 'tools', 'tests'])
+  for (const file of ['package.json', 'tsconfig.json', 'tsconfig.browser.json', 'eslint.config.ts', 'tools', 'tests'])
     await cp(new URL(file, root), `${temporary}/${file}`, { recursive: true });
   await run('Observed-scenario baseline', source);
   for (const [name, predicate, expectedFailure] of [
@@ -41,7 +42,8 @@ try {
     ['Disabled Fresh delivery filter', 'delivery && !fast', 'combines Fresh delivery with the selected rating and review ranges']
   ] as const) {
     assert.equal(source.split(predicate).length, 2);
-    await run(name, source.replace(predicate, `(${predicate}) && false`), expectedFailure);
+    const mutant = source.replace(predicate, `disableFilter(${predicate})`);
+    await run(name, mutant + '\nfunction disableFilter(_hide: boolean): boolean { return false; }\n', expectedFailure);
   }
 } finally {
   await rm(temporary, { recursive: true, force: true });

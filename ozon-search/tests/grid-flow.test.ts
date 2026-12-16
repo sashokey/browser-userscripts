@@ -43,10 +43,6 @@ async function setRating(dom: Fixture, value: string) {
   await lower.press('Enter');
 }
 
-async function afterLayout(dom: Fixture) {
-  await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); }))));
-}
-
 function placement(dom: Fixture, id: number) {
   const card = dom.window.document.getElementById('card' + String(id));
   assert.ok(card !== null);
@@ -105,10 +101,13 @@ for (const artifact of artifacts) {
       assert.deepEqual(placement(dom, 401), ['10', '-429px']);
       assert.equal(placement(dom, 402)[1], '-429px');
       assert.equal(placement(dom, 403)[1], '0px');
+      assert.equal(current.hasAttribute('data-ozr-flow'), false);
+      dom.window.document.body.append(current);
       assert.equal(dom.window.getComputedStyle(current).marginTop, '0px');
+      current.remove();
       assert.ok(dom.find('[data-widget="separator"]').all().every(gap => dom.window.getComputedStyle(gap).height === '0px'));
       for (const page of viewport.querySelectorAll<HTMLElement>(':scope > div')) page.style.transform = 'translateY(0px)';
-      await afterLayout(dom);
+      await dom.afterLayout();
       assert.deepEqual(placement(dom, 302), ['7', '-429px']);
       assert.deepEqual(placement(dom, 401), ['10', '-429px']);
       assert.equal(placement(dom, 403)[1], '0px');
@@ -130,7 +129,7 @@ for (const artifact of artifacts) {
       assert.deepEqual(placement(dom, 201), ['13', '-429px']);
       dom.addStyle('.tile-root { grid-column-start:span 4; height:380px }');
       dom.window.dispatchEvent(new dom.window.Event('resize'));
-      await afterLayout(dom);
+      await dom.afterLayout();
       assert.deepEqual(placement(dom, 201), ['9', '-380px']);
       assert.equal(placement(dom, 202)[1], '-380px');
       assert.equal(placement(dom, 203)[1], '0px');
@@ -143,13 +142,13 @@ for (const artifact of artifacts) {
     withPaginator(artifact, async (dom, viewport) => {
       viewport.insertAdjacentHTML('beforeend', separator(-9999) + page(-9999, batch(301, ['4.9', '4.8'])));
       await setRating(dom, '4.8');
-      await afterLayout(dom);
+      await dom.afterLayout();
       assert.deepEqual(placement(dom, 202), ['7', '-429px']);
       assert.equal(placement(dom, 301)[1], '0px');
       const parked = viewport.querySelectorAll<HTMLElement>('[style*="-9999px"]');
       assert.equal(parked.length, 2);
       parked.forEach((element, index) => { element.style.transform = `translateY(${String(440 + index * 12)}px)`; });
-      await afterLayout(dom);
+      await dom.afterLayout();
       assert.deepEqual(placement(dom, 301), ['7', '-429px']);
     }));
 
@@ -158,10 +157,10 @@ for (const artifact of artifacts) {
       const previous = [...viewport.children];
       viewport.insertAdjacentHTML('beforeend', page(440, batch(301, ['4.9', '4.8', '4.8', '4.8'])) + separator(440));
       await setRating(dom, '4.8');
-      await afterLayout(dom);
+      await dom.afterLayout();
       assert.deepEqual(placement(dom, 301), ['7', '-429px']);
       for (const element of previous) element.remove();
-      await afterLayout(dom);
+      await dom.afterLayout();
       assert.deepEqual(placement(dom, 301), ['7', '-429px']);
       const gap = await dom.find('[data-widget="separator"]').element();
       assert.equal(dom.window.getComputedStyle(gap).height, '0px');

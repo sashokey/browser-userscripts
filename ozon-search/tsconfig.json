@@ -10,6 +10,10 @@
     ],
     "types": ["node"],
     "strict": true,
+    "isolatedModules": true,
+    "noUncheckedSideEffectImports": true,
+    "skipDefaultLibCheck": false,
+    "noCheck": false,
     "noImplicitReturns": true,
     "noPropertyAccessFromIndexSignature": true,
     "noFallthroughCasesInSwitch": true,
@@ -29,7 +33,7 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": [
-    "**/*.ts"
+    "**/*.ts", "**/*.mts", "**/*.cts"
   ],
   "exclude": [
     "node_modules",

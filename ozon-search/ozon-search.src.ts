@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      13
+// @version      14
 // @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -568,7 +568,7 @@
       if (a.order !== b.order) return a.order - b.order;
       return Number(b.separator) - Number(a.separator);
     });
-    pages.forEach(({ page }, index) => pageOrder.set(page, index));
+    pages.forEach(({ page }, index) => { pageOrder.set(page, index); });
     return pages;
   }
 

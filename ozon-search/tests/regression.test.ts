@@ -16,7 +16,7 @@ for (const artifact of artifacts) {
       await dom.find('#card102[data-ozr-hidden]').waitFor();
       const control = await toggle.element();
       widget.style.removeProperty('min-height');
-      await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); }))));
+      await dom.afterLayout();
       assert.ok(control.isConnected);
       assert.equal(dom.find('#card102').visible(), false);
       price.replaceWith(price.cloneNode(true));
@@ -33,7 +33,7 @@ for (const artifact of artifacts) {
       const inputs = price.querySelectorAll('input');
       inputs.forEach(input => { input.setAttribute('value', '12'); });
       dom.run(code);
-      await dom.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => { resolve(); })));
+      await dom.frame();
       assert.equal(dom.find('[data-ozr]').count(), 0);
       inputs.forEach(input => { input.removeAttribute('value'); });
       await dom.control('spinbutton', 'Оценка от').waitFor();
@@ -47,17 +47,16 @@ for (const artifact of artifacts) {
       app.setAttribute('data-server-rendered', 'true');
       widget.querySelectorAll('input').forEach(input => { input.setAttribute('value', '12'); });
       dom.run(code);
-      const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => { resolve(); }));
       app.removeAttribute('data-server-rendered');
-      await frame();
-      await frame();
+      await dom.frame();
+      await dom.frame();
       assert.equal(dom.find('[data-ozr]').count(), 0);
       widget.style.minHeight = '750px';
       await dom.control('spinbutton', 'Оценка от').waitFor();
       const controls = dom.find('[data-ozr]').all();
       assert.equal(controls.length, 3);
       widget.style.minHeight = '900px';
-      await frame();
+      await dom.frame();
       assert.ok(controls.every(control => widget.contains(control)));
     }));
 
@@ -67,22 +66,21 @@ for (const artifact of artifacts) {
         const app = await dom.find('#__ozon').element();
         app.setAttribute('data-server-rendered', 'true');
         dom.run(code);
-        const frame = () => new Promise<void>(resolve => dom.window.requestAnimationFrame(() => { resolve(); }));
-        await frame();
+        await dom.frame();
         assert.equal(dom.find('[data-ozr]').count(), 0);
         const current = replaceApp ? app.cloneNode(true) : app;
         assert.ok(current instanceof dom.window.HTMLElement);
         if (replaceApp) {
           app.replaceWith(current);
           app.removeAttribute('data-server-rendered');
-          await frame();
+          await dom.frame();
           assert.equal(dom.find('[data-ozr]').count(), 0);
         }
         current.removeAttribute('data-server-rendered');
         await dom.control('spinbutton', 'Оценка от').waitFor();
         const controls = dom.find('[data-ozr]').all();
         assert.equal(controls.length, 3);
-        await frame();
+        await dom.frame();
         assert.ok(controls.every(control => current.contains(control)));
       }));
   }

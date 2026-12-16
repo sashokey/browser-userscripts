@@ -25,7 +25,7 @@ export class Fixture {
 
   constructor(html: string, path: string) {
     const console = new VirtualConsole();
-    console.on('jsdomError', error => this.errors.push(error));
+    console.on('jsdomError', error => { this.errors.push(error); });
     this.dom = new JSDOM(html, {
       url: new URL(path, 'https://www.ozon.ru').href,
       runScripts: 'outside-only',
@@ -64,8 +64,34 @@ export class Fixture {
 
   evaluate<Result, Input = undefined>(callback: (input: Input) => Result, input?: Input): Promise<Awaited<Result>>;
   evaluate<Input>(callback: (input: Input) => unknown, input?: Input): Promise<unknown> {
-    const result: unknown = new Script(`(${callback.toString()})(${JSON.stringify(input)})`).runInContext(this.dom.getInternalVMContext());
-    return Promise.resolve(result).then(value => structuredClone(value));
+    return this.invoke(callback, input);
+  }
+
+  async invoke<Input>(
+    ...args: [callback: (input: Input) => unknown, input: Input | undefined] |
+      [callback: (element: HTMLElement, input: Input) => unknown, input: Input | undefined, target: HTMLElement]
+  ): Promise<unknown> {
+    const [callback, input, target] = args;
+    const prefix = target === undefined ? '' : 'window.fixtureTarget, ';
+    const script = new Script(`(${callback.toString()})(${prefix}${JSON.stringify(input)})`);
+    if (target !== undefined) Reflect.set(this.window, 'fixtureTarget', target);
+    try {
+      const result: unknown = script.runInContext(this.dom.getInternalVMContext());
+      return structuredClone(await result);
+    } finally {
+      if (target !== undefined) Reflect.deleteProperty(this.window, 'fixtureTarget');
+    }
+  }
+
+  frame(): Promise<void> {
+    return new Promise(resolve => {
+      this.window.requestAnimationFrame(() => { resolve(); });
+    });
+  }
+
+  async afterLayout(): Promise<void> {
+    await this.frame();
+    await this.frame();
   }
 
   async until<Input = undefined>(predicate: (input: Input) => unknown, input?: Input): Promise<void> {
@@ -97,7 +123,8 @@ export class Fixture {
 
 async function waitFor(condition: () => unknown, description: string): Promise<void> {
   for (let attempts = 0; attempts < 150; attempts++) {
-    if (Boolean(await Promise.resolve(condition()))) return;
+    const ready = Boolean(await condition());
+    if (ready) return;
     await delay(10);
   }
   assert.fail(`Fixture condition did not become true: ${description}`);
@@ -139,18 +166,7 @@ class Selection {
 
   evaluate<Result, Input = undefined>(callback: (element: HTMLElement, input: Input) => Result, input?: Input): Promise<Awaited<Result>>;
   async evaluate<Input>(callback: (element: HTMLElement, input: Input) => unknown, input?: Input): Promise<unknown> {
-    const element = await this.element();
-    Reflect.set(this.fixture.window, 'fixtureTarget', element);
-    try {
-      return await this.fixture.evaluate(([source, value]) => {
-        const run: unknown = eval(`(${source})`);
-        if (typeof run !== 'function') throw new TypeError('Invalid fixture callback');
-        const result: unknown = Reflect.apply(run, undefined, [Reflect.get(window, 'fixtureTarget'), value]);
-        return result;
-      }, [callback.toString(), input] as const);
-    } finally {
-      Reflect.deleteProperty(this.fixture.window, 'fixtureTarget');
-    }
+    return this.fixture.invoke(callback, input, await this.element());
   }
 
   async input(): Promise<HTMLInputElement> {

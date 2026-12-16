@@ -1,3 +1,5 @@
+import { safetyRules } from './tools/lint-rules.ts';
+import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import { fileURLToPath } from 'node:url';
@@ -5,13 +7,14 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig(
   { ignores: ['node_modules/**', '.build/**', '*.user.js'] },
   {
-    files: ['**/*.ts'],
-    extends: tseslint.configs.strictTypeChecked,
+    files: ['**/*.{ts,mts,cts}'],
+    extends: [js.configs.recommended, tseslint.configs.strictTypeChecked],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: fileURLToPath(new URL('.', import.meta.url)) }
     },
-    linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' },
+    linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error', reportUnusedInlineConfigs: 'error' },
     rules: {
+      ...safetyRules,
       '@typescript-eslint/strict-boolean-expressions': [
         'error',
         {
@@ -40,8 +43,7 @@ export default defineConfig(
       '@typescript-eslint/ban-ts-comment': [
         'error',
         { 'ts-ignore': true, 'ts-expect-error': true, 'ts-nocheck': true, 'ts-check': false }
-      ],
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }]
+      ]
     }
   }
 );

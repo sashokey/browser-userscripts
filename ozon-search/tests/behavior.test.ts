@@ -291,13 +291,13 @@ for (const artifact of artifacts) {
   void test(`${artifact}: resets a search and finds its app after an intermediate empty route`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
     await visibleCards(dom, ['card104']);
-    await dom.evaluate(async () => {
+    await dom.evaluate(() => {
       history.pushState({}, '', '?text=B');
       document.body.replaceChildren();
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); })));
-      history.pushState({}, '', '?text=A');
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { resolve(); })));
     });
+    await dom.afterLayout();
+    await dom.evaluate(() => { history.pushState({}, '', '?text=A'); });
+    await dom.afterLayout();
     await dom.evaluate(html => {
       document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
     }, listing());

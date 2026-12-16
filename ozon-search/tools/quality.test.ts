@@ -15,6 +15,7 @@ async function fixture(t: TestContext, code: string, file = 'probe.ts', configur
   for (const path of [
     'package.json',
     'tsconfig.json',
+    'tsconfig.browser.json',
     'eslint.config.ts',
     'tools',
     'tests',
@@ -35,6 +36,29 @@ async function fixture(t: TestContext, code: string, file = 'probe.ts', configur
   };
 }
 
+for (const [compiler, wholeCodePoint] of [
+  [7, false],
+  [6, true]
+] as const) {
+  void test(`typecheck runs TypeScript ${String(compiler)} on tool code`, async t => {
+    const reject = await fixture(
+      t,
+      'type First<S extends string> = S extends `${infer Head}${infer _Rest}` ? Head : never;' +
+        'export const whole: First<"𐐀a"> extends "𐐀" ? true : false = ' +
+        String(wholeCodePoint) +
+        ';',
+      'tools/probe.ts'
+    );
+    assert.match(reject('npm', 'run', 'typecheck'), /tools\/probe\.ts.*TS2322/);
+  });
+}
+
+void test('browser code cannot use Node globals', async t => {
+  const reject = await fixture(t, 'void [process, Buffer];', 'ozon-search.src.ts');
+  const output = reject('npm', 'run', 'typecheck');
+  for (const name of ['process', 'Buffer']) assert.ok(output.includes("Cannot find name '" + name + "'"), output);
+});
+
 void test('typecheck rejects control-flow, override, index and unused code violations', async t => {
   const reject = await fixture(
     t,
@@ -50,7 +74,8 @@ void test('typecheck rejects control-flow, override, index and unused code viola
   `
   );
   const output = reject('npm', 'run', 'typecheck');
-  for (const code of ['TS7030', 'TS4111', 'TS7029', 'TS4114', 'TS7027', 'TS7028']) assert.ok(output.includes(code), output);
+  for (const code of ['TS7030', 'TS4111', 'TS7029', 'TS4114', 'TS7027', 'TS7028'])
+    assert.ok(output.includes(code), output);
   assert.match(output, /TS6133: 'local'/);
   assert.match(output, /TS6133: 'parameter'/);
 });
@@ -81,11 +106,15 @@ for (const command of ['lint', 'build', 'test', 'test:sensitivity']) {
   });
 }
 
-for (const args of [['tools/build.ts'], ['tools/build.ts', '--check'], ['tools/check-test-sensitivity.ts']]) {
+for (const [args, code, warning] of [
+  [['tools/build.ts'], 'eval("");', /direct eval/i],
+  [['tools/build.ts', '--check'], 'eval("");', /direct eval/i],
+  [['tools/check-test-sensitivity.ts'], 'void import(`./unavailable-${location.pathname}.ts`);', /did not match any files/i]
+] as const) {
   void test(args.join(' ') + ' rejects esbuild warnings', async t => {
-    const reject = await fixture(t, 'eval("");', 'ozon-search.src.ts');
+    const reject = await fixture(t, code, 'ozon-search.src.ts');
     const output = reject(process.execPath, ...args);
-    assert.match(output, /direct eval/i);
+    assert.match(output, warning);
     assert.match(output, /Error: .*esbuild.*warning/i);
   });
 }
@@ -140,6 +169,38 @@ void test('typecheck rejects implicit any in a tool', async t => {
   assert.match(reject('npm', 'run', 'typecheck'), /TS7006/);
 });
 
+void test('checks module-specific TypeScript extensions', async t => {
+  const reject = await fixture(t, "export const unsafe: any = 0; export const wrong: number = 'text';", 'probe.mts');
+  assert.match(reject('npm', 'run', 'typecheck'), /probe\.mts.*TS2322/);
+  assert.match(reject('npm', 'run', 'lint'), /no-explicit-any/);
+});
+
+void test('lint rejects dropped results, dynamic evaluation and unsafe comparisons', async t => {
+  const reject = await fixture(
+    t,
+    `
+    export const drop: () => void = () => 1;
+    export const loose = (value: string | number) => value == 0;
+    export const run = (source: string) => eval(source);
+    export const pending = new Promise<void>(() => 1);
+    export function duplicate(value: number) { return value === value; }
+    export const report = () => console.log("test");
+    export function empty() { if (Math.random() > 0) {} }
+  `
+  );
+  const output = reject('npm', 'run', 'lint');
+  for (const rule of [
+    '@typescript-eslint/strict-void-return',
+    'eqeqeq',
+    'no-eval',
+    'no-promise-executor-return',
+    'no-self-compare',
+    'no-console',
+    'no-empty'
+  ])
+    assert.ok(output.includes(rule), output);
+});
+
 function compilerOverride(options: object) {
   return async (cwd: string) => {
     const config = join(cwd, 'tsconfig.json');
@@ -163,6 +224,19 @@ function lintOverride(options: object) {
 }
 
 for (const [name, configure, diagnostic] of [
+  [
+    'skipping default declarations',
+    compilerOverride({ compilerOptions: { skipDefaultLibCheck: true } }),
+    /skipDefaultLibCheck/
+  ],
+  [
+    'allowing a value in void callbacks',
+    lintOverride({
+      files: ['tests/**/*.ts'],
+      rules: { '@typescript-eslint/strict-void-return': 'off' }
+    }),
+    /tests\/.*strict-void-return/
+  ],
   ['skipping declaration checks', compilerOverride({ compilerOptions: { skipLibCheck: true } }), /skipLibCheck/],
   [
     'weakening an inherited strict compiler flag',
