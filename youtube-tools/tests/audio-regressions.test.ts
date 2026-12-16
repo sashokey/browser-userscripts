@@ -260,7 +260,7 @@ for (const [shape, args] of [
       },
     };
     const application = {
-      create(_element: null, value: unknown): object {
+      create(...[, value]: [null, unknown]): object {
         received = value;
         return player;
       },
@@ -286,7 +286,7 @@ void test("a player configuration with private fields reaches the native factory
   const config = new BrandedConfig();
   let received: unknown;
   const application = {
-    create(_element: null, value: BrandedConfig): string {
+    create(...[, value]: [null, BrandedConfig]): string {
       received = value;
       return value.token();
     },
@@ -345,7 +345,7 @@ void test("enabling audio preserves native configuration and argument descriptor
   Object.defineProperty(args, nativeField, nativeDescriptor);
   Object.defineProperty(config, nativeField, nativeDescriptor);
   const application = {
-    create(_element: null, value: NativeConfig): NativeConfig {
+    create(...[, value]: [null, NativeConfig]): NativeConfig {
       return value;
     },
   };

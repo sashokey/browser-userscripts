@@ -29,9 +29,7 @@ export function feedbackIcons(
   pending.addEventListener(
     "abort",
     () => {
-      timers.forEach((_, action) => {
-        clearTimer(action);
-      });
+      for (const action of timers.keys()) clearTimer(action);
     },
     { once: true },
   );

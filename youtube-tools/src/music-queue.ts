@@ -1,0 +1,358 @@
+import { read } from "./dom.ts";
+import { allowsQueueTrack, type Selection } from "./music-playback.ts";
+import {
+  type ActivePlayer,
+  block,
+  currentIndex,
+  currentList,
+  id,
+  invoke,
+  isDirectWatch,
+  items,
+  queueList,
+  queueTimeout,
+  queueTrack,
+  watchId,
+  watchList,
+} from "./music-tracks.ts";
+type Refill = {
+  tokens: Set<string>;
+  request: unknown;
+  timeout: ReturnType<typeof setTimeout>;
+};
+export type Pending = {
+  queue: object;
+  player: object;
+  id: string;
+  index: number;
+  previous?: string;
+  origin?: Selection;
+  list?: string;
+  requestedList?: string;
+  initialUrl: string;
+  refill?: Refill;
+  recoverClip?: boolean;
+  step: 1 | -1;
+};
+
+function matchesListlessStart(request: Pending): boolean {
+  const list = request.list;
+  if (
+    list === undefined ||
+    watchId() !== request.id ||
+    watchList() !== undefined
+  )
+    return false;
+  const from = new URL(request.initialUrl);
+  const fromList = from.searchParams.get("list");
+  return (
+    ((from.pathname === "/playlist" && fromList === list) ||
+      (request.requestedList === list &&
+        (from.pathname !== "/watch" || fromList !== list))) &&
+    queueList(items(request.queue)[currentIndex(request.queue)]) === list
+  );
+}
+
+export function matchesWatch(request: Pending): boolean {
+  const video = watchId();
+  const list = currentList();
+  return (
+    location.href === request.initialUrl ||
+    (video === undefined
+      ? list === undefined || list === request.list
+      : list === request.list &&
+        (video === request.origin?.id || video === request.id))
+  );
+}
+
+function infiniteQueue(store: unknown): boolean {
+  return read(invoke(store, "getState"), "queue", "isInfinite") === true;
+}
+
+export function repeatAll(): boolean {
+  return (
+    read(document.querySelector("ytmusic-player-bar"), "repeatMode") === "ALL"
+  );
+}
+
+export function skipDirection(
+  from: number | undefined,
+  to: number,
+  count: number,
+  repeat: boolean,
+): 1 | -1 {
+  if (repeat && from === count - 1 && to === 0) return 1;
+  if (repeat && from === 0 && to === count - 1) return -1;
+  return from !== undefined && to < from ? -1 : 1;
+}
+
+export function hasPendingFetch(owner: object): boolean {
+  return Boolean(read(owner, "pendingFetchItemsRequest"));
+}
+
+function locateRejected(request: Pending, rows: unknown[]) {
+  const owner = request.queue;
+  const current = currentIndex(owner);
+  const selected = queueTrack(rows[current])?.id;
+  const origin = request.refill !== undefined ? request.origin : undefined;
+  const atOrigin = current === origin?.index && selected === origin.id;
+  const atRejected = current === request.index && selected === request.id;
+
+  if (request.refill !== undefined && !atOrigin && !atRejected) return "cancel";
+  if (selected !== request.id && selected !== request.previous && !atOrigin)
+    return "wait";
+  const rejected =
+    selected === request.id || atOrigin
+      ? current
+      : queueTrack(rows[request.index])?.id === request.id
+        ? request.index
+        : rows.findIndex((item) => queueTrack(item)?.id === request.id);
+
+  if (rejected < 0) return request.refill !== undefined ? "cancel" : "wait";
+  const rejectedList = queueList(rows[rejected]);
+  if (
+    request.list !== undefined &&
+    rejectedList !== undefined &&
+    request.list !== rejectedList
+  ) {
+    return "cancel";
+  }
+  return rejected;
+}
+function nextTrack(
+  request: Pending,
+  rows: unknown[],
+  rejected: number,
+  repeat: boolean,
+  confirmedTracks: ReadonlyMap<string, boolean>,
+) {
+  const routeList = watchList();
+  for (let count = 1; count < rows.length; count++) {
+    const next = rejected + count * request.step;
+    if (!repeat && (next < 0 || next >= rows.length)) break;
+    const index = (next + rows.length) % rows.length;
+    const item = rows[index];
+    const candidate = queueTrack(item);
+    const candidateList = queueList(item);
+    if (
+      candidate === undefined ||
+      (request.list !== undefined &&
+        candidateList !== undefined &&
+        request.list !== candidateList) ||
+      !(
+        confirmedTracks.get(candidate.id) ??
+        allowsQueueTrack(
+          candidate,
+          index,
+          candidateList ?? routeList,
+          request.origin,
+        )
+      )
+    )
+      continue;
+
+    return item;
+  }
+  return undefined;
+}
+type SelectionGuard = (
+  request: Pending,
+  store: unknown,
+  origin: number,
+  fetchAt: number | undefined,
+) => boolean;
+export function createQueue(
+  stillActive: ActivePlayer,
+  confirmedTracks: ReadonlyMap<string, boolean>,
+  preserveSelection: SelectionGuard,
+) {
+  let pending: Pending | undefined;
+  let completed:
+    { list: string; origin: string; tokens: Set<string> } | undefined;
+  function stopPending(): void {
+    if (pending?.refill !== undefined) clearTimeout(pending.refill.timeout);
+    pending = undefined;
+  }
+
+  function stopDirectClip(player: object): void {
+    stopPending();
+    block(true);
+    invoke(player, "pauseVideo");
+  }
+
+  function completedTokens(list: string | undefined, origin: Selection) {
+    return completed !== undefined &&
+      completed.list === list &&
+      completed.origin === origin.id
+      ? completed.tokens
+      : undefined;
+  }
+  function finishQueueBoundary(request: Pending, rows: unknown[]): void {
+    const { queue: owner, origin, list } = request;
+    if (
+      origin === undefined ||
+      !matchesWatch(request) ||
+      Math.sign(request.index - origin.index) !== request.step ||
+      queueTrack(rows[origin.index])?.id !== origin.id
+    ) {
+      if (request.refill !== undefined) stopPending();
+      return;
+    }
+    const store = read(owner, "store");
+    const token = id(read(owner, "continuation"));
+
+    const finished = completedTokens(list, origin);
+    const shouldFetch =
+      request.step === 1 &&
+      list !== undefined &&
+      infiniteQueue(store) &&
+      token !== undefined &&
+      finished?.has(token) !== true &&
+      request.refill?.tokens.has(token) !== true &&
+      !hasPendingFetch(owner);
+    if (
+      !preserveSelection(
+        request,
+        store,
+        origin.index,
+        shouldFetch ? rows.length - 1 : undefined,
+      )
+    ) {
+      stopPending();
+      return;
+    }
+    const native =
+      request.step === 1 ? read(owner, "pendingFetchItemsRequest") : undefined;
+    if (typeof read(native, "then") !== "function") {
+      stopPending();
+      return;
+    }
+    const refill = (request.refill ??= {
+      tokens: new Set(),
+      request: undefined,
+      timeout: setTimeout(() => {
+        if (pending === request) stopPending();
+      }, queueTimeout),
+    });
+    if (refill.request === native) return;
+    refill.request = native;
+    if (token !== undefined) refill.tokens.add(token);
+    void Promise.resolve(native)
+      .then(() => {
+        if (pending !== request || refill.request !== native) return;
+        if (
+          token !== undefined &&
+          list !== undefined &&
+          matchesWatch(request)
+        ) {
+          if (completed?.list !== list || completed.origin !== origin.id)
+            completed = { list, origin: origin.id, tokens: new Set() };
+          completed.tokens.add(token);
+        }
+        advance(request);
+      })
+      .catch(() => {
+        if (pending === request && refill.request === native) stopPending();
+      });
+  }
+
+  function advance(request: Pending): void {
+    if (pending !== request) return;
+    const owner = request.queue;
+    if (!stillActive(owner, request.player)) {
+      stopPending();
+      return;
+    }
+    const listlessStart = matchesListlessStart(request);
+    if (
+      !listlessStart &&
+      (request.list === undefined || location.href !== request.initialUrl) &&
+      isDirectWatch(request.id)
+    ) {
+      stopDirectClip(request.player);
+      return;
+    }
+    if (!listlessStart && !matchesWatch(request)) {
+      stopPending();
+      return;
+    }
+    const rows = items(owner);
+
+    const rejected = locateRejected(request, rows);
+    if (rejected === "cancel") {
+      stopPending();
+      return;
+    }
+    if (rejected === "wait") return;
+    const repeat = repeatAll();
+    if (request.refill === undefined && rejected !== request.index) {
+      request.index = rejected;
+      request.step = skipDirection(
+        request.origin?.index,
+        rejected,
+        rows.length,
+        repeat,
+      );
+    }
+
+    const item = nextTrack(request, rows, rejected, repeat, confirmedTracks);
+    if (item !== undefined) {
+      const select = read(owner, "selectQueueItem");
+      stopPending();
+      if (typeof select === "function" && stillActive(owner, request.player))
+        Reflect.apply(select, owner, [item]);
+      return;
+    }
+    if (!repeat) finishQueueBoundary(request, rows);
+  }
+
+  function enqueue(request: Pending) {
+    const active = pending;
+    if (
+      active?.refill !== undefined &&
+      active.queue === request.queue &&
+      active.player === request.player &&
+      active.id === request.id &&
+      active.index === request.index &&
+      active.step === request.step &&
+      active.list === request.list &&
+      active.origin === request.origin
+    ) {
+      if (request.recoverClip === true) active.recoverClip = true;
+      queueMicrotask(() => {
+        advance(active);
+      });
+      return;
+    }
+    stopPending();
+    pending = request;
+    queueMicrotask(() => {
+      advance(request);
+    });
+  }
+
+  function navigate() {
+    if (
+      pending !== undefined &&
+      !matchesWatch(pending) &&
+      !matchesListlessStart(pending)
+    ) {
+      if (isDirectWatch(pending.id)) stopDirectClip(pending.player);
+      else stopPending();
+    }
+  }
+  return {
+    enqueue,
+    stopPending,
+    stopDirectClip,
+    navigate,
+    current: () => pending,
+    reset() {
+      completed = undefined;
+      stopPending();
+    },
+    refresh: () => {
+      if (pending !== undefined) advance(pending);
+    },
+  };
+}

@@ -125,8 +125,9 @@ function watchMenuData(
       if (own !== undefined) Reflect.defineProperty(menu, "data", own);
       else Reflect.deleteProperty(menu, "data");
     };
-  } catch {}
-  return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function musicLibrary(): (app: Element | null) => void {

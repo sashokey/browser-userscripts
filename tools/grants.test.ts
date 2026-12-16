@@ -20,8 +20,14 @@ async function grantFixture(t: TestContext) {
       join(modules, name),
       "dir",
     );
-  for (const name of ["tools", "package.json", "tsconfig.browser.json"])
+  for (const name of ["tools", "package.json"])
     await cp(new URL(name, project), join(cwd, name), { recursive: true });
+  for (const site of ["ozon-search", "youtube-tools"])
+    await mkdir(join(cwd, site));
+  await writeFile(
+    join(cwd, "ozon-search/ozon-search.src.ts"),
+    "// ==UserScript==\n// @grant none\n// ==/UserScript==\n",
+  );
   await writeFile(
     join(dependency, "package.json"),
     JSON.stringify({ main: "index.d.ts", types: "index.d.ts" }),
@@ -30,21 +36,39 @@ async function grantFixture(t: TestContext) {
     join(cwd, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: { strict: true, types: [], skipLibCheck: false },
-      files: [".build/violentmonkey.d.ts"],
-      include: ["youtube-tools.src.ts"],
+      include: ["youtube-tools/*.ts", "youtube-tools/.build/*.ts"],
     }),
   );
   const env = { ...process.env };
   delete env["NODE_TEST_CONTEXT"];
   return async (header: string, code: string, declarations: string) => {
     await writeFile(join(dependency, "index.d.ts"), declarations);
-    await writeFile(join(cwd, "youtube-tools.src.ts"), header + "\n" + code);
-    const result = spawnSync("npm", ["run", "typecheck"], {
-      cwd,
-      env,
-      encoding: "utf8",
-      timeout: 60000,
-    });
+    await writeFile(
+      join(cwd, "youtube-tools/youtube-tools.src.ts"),
+      header + "\n" + code,
+    );
+    const options = { cwd, env, encoding: "utf8", timeout: 60000 } as const;
+    const extract = spawnSync(
+      process.execPath,
+      ["tools/extract-types.ts"],
+      options,
+    );
+    assert.ifError(extract.error);
+    if (extract.status !== 0)
+      return {
+        status: extract.status,
+        output: extract.stdout + extract.stderr,
+      };
+    const result = spawnSync(
+      process.execPath,
+      ["node_modules/typescript7/bin/tsc", "--noEmit"],
+      {
+        cwd,
+        env,
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
   };

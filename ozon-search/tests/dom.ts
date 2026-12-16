@@ -135,7 +135,7 @@ class Selection {
   readonly selector: string;
   readonly matches: (node: HTMLElement) => boolean;
 
-  constructor(fixture: Fixture, selector: string, matches = (_node: HTMLElement) => true) {
+  constructor(fixture: Fixture, selector: string, matches: (node: HTMLElement) => boolean = () => true) {
     this.fixture = fixture;
     this.selector = selector;
     this.matches = matches;

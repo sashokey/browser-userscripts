@@ -219,7 +219,7 @@ function openMusic(mobile: boolean, saved: boolean | undefined) {
     documentElement: new Element("html"),
     createElement: (name: string) =>
       name === nativeTag ? new NativeItem() : new Element(name),
-    createElementNS: (_namespace: string, name: string) => new Element(name),
+    createElementNS: (...[, name]: [string, string]) => new Element(name),
   });
   const window = new EventTarget();
   Object.defineProperty(window, "top", { value: window });

@@ -1,32 +1,5 @@
 {
   "name": "youtube-tools",
   "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=26.15.0"
-  },
-  "packageManager": "npm@12.2.3",
-  "scripts": {
-    "typecheck": "node tools/extract-types.ts && node node_modules/typescript7/bin/tsc --noEmit && node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript7/bin/tsc --noEmit -p tsconfig.browser.json",
-    "lint": "node tools/extract-types.ts && eslint \"**/*.{ts,mts,cts}\" --max-warnings 0",
-    "build": "node tools/check-settings.ts && npm run typecheck && npm run lint && node tools/build.ts",
-    "check:build": "npm run build -- --check",
-    "test": "npm run check:build && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.user.js node --test --test-timeout=90000 tests/*.test.ts && YOUTUBE_TOOLS_ARTIFACT=youtube-tools.debug.js node --test --test-timeout=90000 tests/*.test.ts",
-    "check": "npm test && node --test --test-timeout=90000 tools/*.test.ts"
-  },
-  "devDependencies": {
-    "@eslint/js": "10.0.1",
-    "@types/jsdom": "30.0.0",
-    "@types/node": "26.6.12",
-    "@violentmonkey/types": "0.3.5",
-    "esbuild": "0.28.2",
-    "eslint": "10.17.0",
-    "jiti": "2.7.0",
-    "jsdom": "31.3.0",
-    "terser": "5.51.4",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0",
-    "typescript7": "npm:typescript@7.0.2",
-    "user-agent-data-types": "0.4.3"
-  }
+  "type": "module"
 }

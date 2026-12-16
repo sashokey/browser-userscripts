@@ -828,7 +828,7 @@ function recommendations(
   initial: string | undefined = "first",
   infinite = true,
 ) {
-  const videos = Array.from({ length: 8 }, (_, i) =>
+  const videos = Array.from({ length: 8 }, (...[, i]) =>
     item(i === 0 ? clipId : `clip-${String(i)}`, clip),
   );
   const rows = [item(songId, song, false, "RDTM-recommendations"), ...videos];
@@ -1406,7 +1406,7 @@ void test("verified audio metadata permits a track with an unspecified queue typ
   });
   openMusic(app, `/watch?v=${songId}`);
   app.playerApi.playVideo();
-  assert.deepEqual(app.calls, ["play"]);
+  assert.deepEqual(app.calls, ["play"], "Verified audio starts playback");
 });
 
 for (const source of ["queue", "player"] as const) {

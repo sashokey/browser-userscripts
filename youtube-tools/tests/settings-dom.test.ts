@@ -94,7 +94,11 @@ for (const host of hosts) {
       );
       assert.ok(watched !== undefined && audio !== undefined);
       watched.click();
-      assert.equal(watched.getAttribute("aria-checked"), "true");
+      assert.equal(
+        watched.getAttribute("aria-checked"),
+        "true",
+        "Watched preference toggles on click",
+      );
       assert.equal(audio.getAttribute("aria-checked"), "false");
     });
     await withFixture(options, (fixture) => {

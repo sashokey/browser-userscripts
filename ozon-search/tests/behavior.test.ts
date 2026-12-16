@@ -35,6 +35,11 @@ async function visibleCards(dom: Fixture, expected: string[]) {
   assert.deepEqual(dom.find('.tile-root:visible').all().map(card => card.id), expected);
 }
 
+async function expectFilteredCards(dom: Fixture, expected: string[], reason: string) {
+  await dom.afterLayout();
+  assert.deepEqual(dom.find('.tile-root:visible').all().map(card => card.id), expected, reason);
+}
+
 async function trackResources(dom: Fixture) {
   await dom.evaluate(() => {
     const resources = { listeners: 0, observers: 0, intervals: new Set<number>(), intervalTicks: 0 };
@@ -375,7 +380,7 @@ for (const artifact of artifacts) {
     await input(dom, 'Оценка до', '4.9');
     await input(dom, 'Отзывы от', '100');
     await input(dom, 'Отзывы до', '500');
-    await visibleCards(dom, ['card101']);
+    await expectFilteredCards(dom, ['card101'], 'Review count excludes low volume');
   }));
 
   void test(`${artifact}: hides unknown ratings only while a rating range is active`, () => withListing(artifact, async dom => {
@@ -413,7 +418,7 @@ for (const artifact of artifacts) {
   void test(`${artifact}: reads rating and review metrics independently of product brand labels`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
     await input(dom, 'Отзывы от', '100');
-    await visibleCards(dom, ['card106']);
+    await expectFilteredCards(dom, ['card106'], 'Rating excludes lower scores');
   }, { products: product('card106', '4.9', '9\u2009403').replace('<a ', '<span>Sony</span><a ') + product('card107', '4.5', '9\u2009403').replace('<a ', '<span>Ozon</span><a ') }));
 
   void test(`${artifact}: filters products appended during infinite scrolling`, () => withListing(artifact, async dom => {
@@ -450,6 +455,15 @@ for (const artifact of artifacts) {
     await visibleCards(dom, ['card101', 'card102', 'card103', 'card104', 'card105']);
     assert.equal(await dom.control('spinbutton', 'Оценка от').value(), '');
   }));
+
+  void test(`${artifact}: retains rating-only sessions when review limits are added`, () => withListing(artifact, async dom => {
+    await visibleCards(dom, ['card101', 'card102']);
+    await input(dom, 'Отзывы от', '100');
+    await visibleCards(dom, ['card101']);
+    const stored: unknown = JSON.parse(dom.window.sessionStorage.getItem('ozon-rating-range') ?? 'null');
+    assert.ok(typeof stored === 'object' && stored !== null && 'values' in stored);
+    assert.deepEqual(stored.values, ['4.5','4.9','100','']);
+  }, {session: {context: '/category/example-123/?&', values: ['4.5','4.9']}}));
 
   void test(`${artifact}: restores valid session ranges for the same category`, () => withListing(artifact, dom => visibleCards(dom, ['card101']), {
     session: { context: '/category/example-123/?&', values: ['4.5', '4.9', '100', '500'] }
@@ -505,7 +519,7 @@ for (const artifact of artifacts) {
     await input(dom, 'Оценка от', '5');
     await input(dom, 'Отзывы от', '20000');
     await dom.control('switch', 'За 30 минут').setChecked(true);
-    await visibleCards(dom, ['card106']);
+    await expectFilteredCards(dom, ['card106'], 'Fresh excludes slower delivery');
     await dom.control('switch', 'За 30 минут').setChecked(false);
     await visibleCards(dom, ['card106', 'card107']);
   }, {

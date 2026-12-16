@@ -1,4 +1,7 @@
-import { safetyRules } from "./lint-rules.ts";
+import { browserProject } from "./browser-project.ts";
+import { projects, checkWorkspaces } from "./projects.ts";
+import { createHash } from "node:crypto";
+import { safetyRules, sourceRules } from "./lint-rules.ts";
 import js from "@eslint/js";
 import assert from "node:assert/strict";
 import { relative, resolve } from "node:path";
@@ -27,22 +30,58 @@ function checkedProject(path: string) {
   return project;
 }
 
-function checkedFiles(): string[] {
-  const project = checkedProject("tsconfig.json");
-  const browser = checkedProject("tsconfig.browser.json");
-  assert.deepEqual(browser.options.types, [], "browser ambient types");
-  const included = new Set(project.fileNames);
-  const scripts = new Set(browser.fileNames);
+function authoredFiles(): string[] {
+  const generated = new Set(
+    projects.flatMap(({ name, debug }) => [
+      name + "/" + name + ".user.js",
+      name + "/" + debug,
+      name + "/.build/violentmonkey.d.ts",
+    ]),
+  );
+  const tests = ["tools/", ...projects.map(({ name }) => name + "/tests/")];
   const files = ts.sys.readDirectory(
     process.cwd(),
-    [".ts", ".mts", ".cts"],
-    ["node_modules", ".build"],
+    [".ts", ".mts", ".cts", ".js", ".jsx", ".tsx", ".mjs", ".cjs"],
+    ["**/node_modules/**", "**/.git/**"],
   );
+  return files.filter((file) => {
+    const path = relative(process.cwd(), file);
+    if (generated.has(path)) return false;
+    assert.ok(
+      /\.[cm]?ts$/.test(path) && !path.includes("/.build/"),
+      "Unchecked input " + path,
+    );
+    if (/\.test\.[cm]?ts$/.test(path))
+      assert.ok(
+        tests.some((folder) => path.startsWith(folder)),
+        "Uncollected test " + path,
+      );
+    return true;
+  });
+}
+
+function checkedFiles(): string[] {
+  checkWorkspaces();
+  const included = new Set(checkedProject("tsconfig.json").fileNames);
+  const browsers = new Map<string, Set<string>>();
+  for (const { name } of projects) {
+    const project = checkedProject(name + "/tsconfig.json");
+    for (const file of project.fileNames) included.add(file);
+    const browser = checkedProject(browserProject(name));
+    assert.deepEqual(browser.options.types, [], "browser ambient types");
+    browsers.set(name, new Set(browser.fileNames));
+  }
+  const files = authoredFiles();
   for (const file of files) {
     const path = relative(process.cwd(), file);
     assert.ok(included.has(file), path + " missing from TypeScript");
-    if (path.endsWith(".src.ts") || /^src[\\/]/.test(path))
-      assert.ok(scripts.has(file), path + " missing from browser TypeScript");
+    for (const [name, source] of browsers) {
+      if (
+        path === name + "/" + name + ".src.ts" ||
+        path.startsWith(name + "/src/")
+      )
+        assert.ok(source.has(file), path + " missing from browser TypeScript");
+    }
   }
   return files;
 }
@@ -144,6 +183,13 @@ async function requiredRules() {
   return rules;
 }
 
+assert.equal(
+  createHash("sha256")
+    .update(JSON.stringify([safetyRules, sourceRules]))
+    .digest("hex"),
+  "2587046fedd85127c01537f7669373b6ed15cbbe1c74f014c20f64c67e2585d1",
+  "Changed safety policy",
+);
 const files = checkedFiles();
 const eslint = new ESLint();
 const required = await requiredRules();
@@ -170,6 +216,14 @@ for (const file of files) {
     },
     path,
   );
+  if (path.endsWith(".src.ts") || path.includes("/src/")) {
+    for (const [name, rule] of Object.entries(sourceRules))
+      assert.deepEqual(
+        config["rules"][name],
+        [2, ...rule.slice(1)],
+        path + " requires " + name,
+      );
+  }
   for (const [name, rule] of required)
     assert.deepEqual(config["rules"][name], rule, path + " requires " + name);
 }

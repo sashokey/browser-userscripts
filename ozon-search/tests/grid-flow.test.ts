@@ -47,7 +47,7 @@ function placement(dom: Fixture, id: number) {
   const card = dom.window.document.getElementById('card' + String(id));
   assert.ok(card !== null);
   const style = dom.window.getComputedStyle(card);
-  const resolve = (value: string) => value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => style.getPropertyValue(name));
+  const resolve = (value: string) => value.replace(/var\((--[\w-]+)\)/g, (match) => style.getPropertyValue(match.slice(4, -1)));
   return [resolve(style.gridColumnEnd), resolve(style.marginTop)];
 }
 

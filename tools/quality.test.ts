@@ -2,21 +2,17 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   appendFile,
-  cp,
   mkdir,
   mkdtemp,
   readFile,
   rename,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
-
-const root = new URL("../", import.meta.url);
+import { copyProject } from "./project-copy.ts";
 
 async function fixture(
   t: TestContext,
@@ -26,23 +22,8 @@ async function fixture(
 ) {
   const cwd = await mkdtemp(join(tmpdir(), "youtube-tools-checks-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await symlink(
-    fileURLToPath(new URL("node_modules/", root)),
-    join(cwd, "node_modules"),
-    "dir",
-  );
-  for (const path of [
-    "package.json",
-    "tsconfig.json",
-    "tsconfig.browser.json",
-    "eslint.config.ts",
-    "tools",
-    "tests",
-    "youtube-tools.src.ts",
-    "youtube-tools.user.js",
-    "src",
-  ])
-    await cp(new URL(path, root), join(cwd, path), { recursive: true });
+  await copyProject(cwd);
+  await mkdir(join(cwd, "tests"), { recursive: true });
   await appendFile(join(cwd, file), "\n" + code);
   await configure?.(cwd);
   const env = { ...process.env };
@@ -78,16 +59,16 @@ for (const [compiler, wholeCodePoint] of [
   });
 }
 
-void test("browser code cannot use Node globals", async (t) => {
-  const reject = await fixture(
-    t,
-    "void [process, Buffer];",
-    "youtube-tools.src.ts",
-  );
-  const output = reject("npm", "run", "typecheck");
-  for (const name of ["process", "Buffer"])
-    assert.ok(output.includes("Cannot find name '" + name + "'"), output);
-});
+for (const entry of [
+  "ozon-search/ozon-search.src.ts",
+  "youtube-tools/youtube-tools.src.ts",
+])
+  void test(entry + " cannot use Node globals", async (t) => {
+    const reject = await fixture(t, "void [process, Buffer];", entry);
+    const output = reject("npm", "run", "typecheck");
+    for (const name of ["process", "Buffer"])
+      assert.ok(output.includes("Cannot find name '" + name + "'"), output);
+  });
 
 void test("typecheck rejects control-flow, override, index and unused code violations", async (t) => {
   const reject = await fixture(
@@ -138,7 +119,11 @@ void test("typecheck excludes declarations outside the userscript grants", async
     "chrome",
     "browser",
   ];
-  const reject = await fixture(t, "void [" + names.join(", ") + "];");
+  const reject = await fixture(
+    t,
+    "void [" + names.join(", ") + "];",
+    "youtube-tools/probe.ts",
+  );
   const output = reject("npm", "run", "typecheck");
   for (const name of names)
     assert.ok(output.includes("Cannot find name '" + name + "'"), output);
@@ -148,9 +133,9 @@ void test("a new GM_info grant brings its external types without unrelated globa
   const reject = await fixture(
     t,
     'void GM_info.userAgentData?.getHighEntropyValues(["model"]); void GM_cookie;',
-    "probe.ts",
+    "youtube-tools/probe.ts",
     async (cwd) => {
-      const source = join(cwd, "youtube-tools.src.ts");
+      const source = join(cwd, "youtube-tools/youtube-tools.src.ts");
       const original = await readFile(source, "utf8");
       await writeFile(
         source,
@@ -168,15 +153,15 @@ for (const command of ["typecheck", "lint"]) {
     command + " rejects an unknown grant despite stale declarations",
     async (t) => {
       const reject = await fixture(t, "", "probe.ts", async (cwd) => {
-        const source = join(cwd, "youtube-tools.src.ts");
+        const source = join(cwd, "youtube-tools/youtube-tools.src.ts");
         const original = await readFile(source, "utf8");
         await writeFile(
           source,
           original.replace(/@grant\s+GM_addStyle/, "@grant GM_missing"),
         );
-        await mkdir(join(cwd, ".build"));
+        await mkdir(join(cwd, "youtube-tools/.build"));
         await writeFile(
-          join(cwd, ".build/violentmonkey.d.ts"),
+          join(cwd, "youtube-tools/.build/violentmonkey.d.ts"),
           "declare const GM_missing: string;",
         );
       });
@@ -198,7 +183,7 @@ void test("lint fails on a single warning", async (t) => {
   assert.match(output, /0 errors, 1 warning/);
 });
 
-for (const command of ["lint", "build", "test"]) {
+for (const command of ["lint", "build", "test", "test:sensitivity"]) {
   void test(
     command + " rejects a widening assertion in a separate module",
     async (t) => {
@@ -210,7 +195,11 @@ for (const command of ["lint", "build", "test"]) {
 
 for (const args of [["tools/build.ts"], ["tools/build.ts", "--check"]]) {
   void test(args.join(" ") + " rejects esbuild warnings", async (t) => {
-    const reject = await fixture(t, 'eval("");', "youtube-tools.src.ts");
+    const reject = await fixture(
+      t,
+      'eval("");',
+      "youtube-tools/youtube-tools.src.ts",
+    );
     const output = reject(process.execPath, ...args);
     assert.match(output, /direct eval/i);
     assert.match(output, /Error: .*esbuild.*warning/i);
@@ -242,7 +231,9 @@ const strict = `
 
 for (const path of [
   "probe.ts",
-  "src/probe.ts",
+  "youtube-tools/src/probe.ts",
+  "ozon-search/ozon-search.src.ts",
+  "tools/check-test-sensitivity.ts",
   "tests/probe.ts",
   "tools/probe.ts",
 ]) {
@@ -435,4 +426,26 @@ void test("test rejects a rule disabled only for tools", async (t) => {
     }),
   );
   assert.match(reject("npm", "test"), /tools\/.*switch-exhaustiveness-check/);
+});
+
+void test("Ozon cannot use YouTube grants or user agent globals", async (t) => {
+  const reject = await fixture(
+    t,
+    "void [GM_getValue, unsafeWindow, chrome, browser, navigator.userAgentData];",
+    "ozon-search/ozon-search.src.ts",
+  );
+  const output = reject("npm", "run", "typecheck");
+  for (const name of ["GM_getValue", "unsafeWindow", "chrome", "browser"])
+    assert.ok(output.includes("Cannot find name '" + name + "'"), output);
+  assert.match(output, /Property 'userAgentData' does not exist/);
+});
+void test("mutation builds reject esbuild warnings", async (t) => {
+  const reject = await fixture(
+    t,
+    "void import(`./unavailable-${location.pathname}.ts`);",
+    "ozon-search/ozon-search.src.ts",
+  );
+  const output = reject(process.execPath, "tools/check-test-sensitivity.ts");
+  assert.match(output, /did not match any files/i);
+  assert.match(output, /Error: .*esbuild.*warning/i);
 });

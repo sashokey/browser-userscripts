@@ -1,3 +1,4 @@
+import { projects } from "./projects.ts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -136,9 +137,12 @@ function extractTypes(names: Set<string>): string {
   );
 }
 
-const directory = new URL("../.build/", import.meta.url);
-const output = new URL("violentmonkey.d.ts", directory);
-await mkdir(directory, { recursive: true });
-await rm(output, { force: true });
-const declarations = extractTypes(grants(await readHeader()));
-await writeFile(output, declarations, { flag: "wx" });
+for (const project of projects) {
+  const directory = new URL("../" + project.name + "/.build/", import.meta.url);
+  const output = new URL("violentmonkey.d.ts", directory);
+  await mkdir(directory, { recursive: true });
+  await rm(output, { force: true });
+  const names = grants(await readHeader(project));
+  if (names.size > 0)
+    await writeFile(output, extractTypes(names), { flag: "wx" });
+}

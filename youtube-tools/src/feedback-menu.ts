@@ -103,7 +103,9 @@ function markFeedbackRows(rows: object[]): MenuMarker | undefined {
       )
         continue;
       marked.push({ row, id });
-    } catch {}
+    } catch {
+      continue;
+    }
   }
   if (marked.length === 0) return;
   const selector = `[data-target-id^="${prefix}"]`;
@@ -114,7 +116,9 @@ function markFeedbackRows(rows: object[]): MenuMarker | undefined {
         try {
           if (read(row, "targetId") === id)
             Reflect.deleteProperty(row, "targetId");
-        } catch {}
+        } catch {
+          continue;
+        }
       }
       document.querySelectorAll(selector).forEach((element) => {
         element.removeAttribute("data-target-id");
@@ -378,11 +382,7 @@ function inlineActions(trigger: Element, anchor: HTMLAnchorElement) {
   return titles;
 }
 
-function feedbackRows(
-  menu: Element,
-  titles: ReadonlyMap<string, Action | undefined>,
-  anchor: HTMLAnchorElement,
-) {
+function menuRows(menu: Element) {
   const rows = new Map<Element, HTMLElement>();
   for (const node of menu.querySelectorAll(nativeControl)) {
     if (!(node instanceof HTMLElement) || !visible(node)) continue;
@@ -391,11 +391,18 @@ function feedbackRows(
     const prior = rows.get(row);
     if (prior === undefined || prior.contains(node)) rows.set(row, node);
   }
+  return rows;
+}
+function feedbackRows(
+  menu: Element,
+  titles: ReadonlyMap<string, Action | undefined>,
+  anchor: HTMLAnchorElement,
+) {
   const matches = new Map<
     Action,
     { row: Element; control: HTMLElement } | undefined
   >();
-  for (const [row, control] of rows) {
+  for (const [row, control] of menuRows(menu)) {
     if (control.closest(disabled) !== null) continue;
     const data = read(row, "data");
     const token = feedbackToken(data);
@@ -774,51 +781,57 @@ export function createFeedbackMenu<Card extends FeedbackTarget>({
           return entry;
         return undefined;
       }
-      const { popup, entry, surface } = await waitForMenuAction(
-        signal,
-        ownedMenus,
-        selectedEntry,
-      );
-      maskedSurface = surface;
-      const samePage = sameRoute(current.route, popup);
-      const stillValid = validTarget(current);
-      if (!samePage || !stillValid || wasCancelled()) {
+      async function checkFeedback(popup: Element): Promise<void> {
+        if (action === "watchLater") return;
+        if (wasCancelled() || !validTarget(current)) return;
+        await waitForFeedbackResult(signal);
         if (
-          popup !== undefined &&
-          samePage &&
-          !stillValid &&
-          ownedMenus().includes(popup)
+          !wasCancelled() &&
+          sameRoute(current.route, popup) &&
+          validTarget(current)
         )
-          closeOwned(popup);
-        return;
+          unavailable(button);
       }
-      refreshActions(item);
-      const owned = popup !== undefined ? ownedMenus() : [];
-      if (popup !== undefined && (owned.length !== 1 || owned[0] !== popup))
-        return;
-      if (
-        isHidden(button) ||
-        entry === undefined ||
-        popup === undefined ||
-        selectedEntry(popup) !== entry
-      ) {
-        if (popup !== undefined) closeOwned(popup);
-        if (!isHidden(button)) unavailable(button);
-        return;
+      async function resolveAction(): Promise<void> {
+        const { popup, entry, surface } = await waitForMenuAction(
+          signal,
+          ownedMenus,
+          selectedEntry,
+        );
+        maskedSurface = surface;
+        const samePage = sameRoute(current.route, popup);
+        const stillValid = validTarget(current);
+        if (!samePage || !stillValid || wasCancelled()) {
+          if (
+            popup !== undefined &&
+            samePage &&
+            !stillValid &&
+            ownedMenus().includes(popup)
+          )
+            closeOwned(popup);
+          return;
+        }
+        refreshActions(item);
+        const owned = popup !== undefined ? ownedMenus() : [];
+        if (popup !== undefined && (owned.length !== 1 || owned[0] !== popup))
+          return;
+        if (
+          isHidden(button) ||
+          entry === undefined ||
+          popup === undefined ||
+          selectedEntry(popup) !== entry
+        ) {
+          if (popup !== undefined) closeOwned(popup);
+          if (!isHidden(button)) unavailable(button);
+          return;
+        }
+        closing = true;
+        if (action === "watchLater" && !mobile) startSave(item, button);
+        entry.click();
+        await releaseMenu();
+        await checkFeedback(popup);
       }
-      closing = true;
-      if (action === "watchLater" && !mobile) startSave(item, button);
-      entry.click();
-      await releaseMenu();
-      if (action === "watchLater") return;
-      if (wasCancelled() || !validTarget(current)) return;
-      await waitForFeedbackResult(signal);
-      if (
-        !wasCancelled() &&
-        sameRoute(current.route, popup) &&
-        validTarget(current)
-      )
-        unavailable(button);
+      await resolveAction();
     } finally {
       cancelOperation();
       await releaseMenu();

@@ -120,7 +120,7 @@ function open(
     querySelector: (selector: string) => body.querySelector(selector),
     querySelectorAll: (selector: string) => body.querySelectorAll(selector),
     createElement: (name: string) => new Element(name),
-    createElementNS: (_ns: string, name: string) => new Element(name),
+    createElementNS: (...[, name]: [string, string]) => new Element(name),
   });
   const changes = new Map<string, (old: unknown, next: unknown) => void>();
   runInNewContext(code, {

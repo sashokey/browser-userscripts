@@ -245,7 +245,7 @@ export function musicLyrics(
     }
   }
 
-  function refresh(): void {
+  function currentPanel() {
     const opened =
       page?.hasAttribute("player-page-open") === true ? page : null;
     const candidate = opened?.querySelector<HTMLElement>(panelSelector);
@@ -269,6 +269,12 @@ export function musicLyrics(
       candidate != null && (rendersLyrics || (lyricsSelected && !hasPanelData))
         ? candidate
         : undefined;
+
+    return { video, id, tabs, lyricsSelected, queueSelected, panel };
+  }
+  function refresh(): void {
+    const { video, id, tabs, lyricsSelected, queueSelected, panel } =
+      currentPanel();
     if (
       video == null ||
       id === undefined ||

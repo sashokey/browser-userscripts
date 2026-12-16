@@ -1,0 +1,330 @@
+import { read } from "./dom.ts";
+import {
+  decidePlayback,
+  type PlaybackMethod,
+  type Selection,
+} from "./music-playback.ts";
+import {
+  block,
+  blocked,
+  documentRoot,
+  id,
+  invoke,
+  object,
+  playerTrack,
+  watchId,
+  watchList,
+  items,
+  currentIndex,
+  queueTrack,
+  queueList,
+  isDirectWatch,
+} from "./music-tracks.ts";
+import { playerHooks } from "./music-player.ts";
+import {
+  createQueue,
+  type Pending,
+  skipDirection,
+  repeatAll,
+  matchesWatch,
+} from "./music-queue.ts";
+import { deferredPlayback, type Load } from "./music-load.ts";
+
+export function playbackSession(
+  currentApp: () => Element | null,
+  recordTrackType: (target: string, confirmed: boolean | undefined) => void,
+  confirmedTracks: ReadonlyMap<string, boolean>,
+) {
+  let queue: object | undefined;
+  let currentPlayer: object | undefined;
+  let previous: Selection | undefined;
+  let prior: Selection | undefined;
+
+  const { deferLoad, stopDeferredLoad, retry } = deferredPlayback(
+    stillActive,
+    confirmedTracks,
+    restorePlayback,
+  );
+  const { guard, watchPlayer, preserveSelection } = playerHooks({
+    stillActive,
+    stopDeferredLoad,
+    playerChanged(owner) {
+      const app = currentApp();
+      if (app?.isConnected === true && read(app, "queue") === owner)
+        updateQueue();
+    },
+    allow(owner, player, target, method, load) {
+      const plan = planPlayback(owner, player, target, method, undefined, load);
+      applyPlayback(plan);
+      return plan.forward;
+    },
+  });
+  const skips = createQueue(stillActive, confirmedTracks, preserveSelection);
+  const { stopPending, stopDirectClip } = skips;
+  function stillActive(owner: object, player: object): boolean {
+    const app = currentApp();
+    return (
+      app?.isConnected === true &&
+      queue === owner &&
+      currentPlayer === player &&
+      read(app, "queue") === owner &&
+      read(owner, "playerApi") === player
+    );
+  }
+
+  function restorePlayback(): void {
+    if (
+      documentRoot()?.hasAttribute(blocked) !== true ||
+      queue === undefined ||
+      currentPlayer === undefined ||
+      !stillActive(queue, currentPlayer)
+    )
+      return;
+    const watching = watchId();
+    const playing = id(read(invoke(currentPlayer, "getVideoData"), "video_id"));
+    if (
+      playing === undefined ||
+      (watching !== undefined && watching !== playing)
+    )
+      return;
+    const confirmed =
+      confirmedTracks.get(playing) ?? playerTrack(currentPlayer, playing);
+    if (confirmed ?? previous?.id === playing) block(false);
+  }
+
+  function planPlayback(
+    owner: object,
+    player: object,
+    target: string,
+    method: PlaybackMethod,
+    verified?: boolean,
+    load?: Load,
+  ) {
+    const rows = items(owner);
+    const current = currentIndex(owner);
+    const selected = queueTrack(rows[current]);
+    const requestList = load?.list;
+    const matchesTarget = (row: unknown) => {
+      if (queueTrack(row)?.id !== target) return false;
+      const list = queueList(row);
+      return (
+        requestList === undefined ||
+        requestList === list ||
+        (list === undefined &&
+          watchId() === target &&
+          watchList() === requestList)
+      );
+    };
+    const next = matchesTarget(rows[current])
+      ? current
+      : rows.findIndex(matchesTarget);
+    const result = queueTrack(rows[next]);
+    const routeList = requestList ?? queueList(rows[next]) ?? watchList();
+    const confirmed = verified ?? playerTrack(player, target);
+    const action = decidePlayback({
+      method,
+      track: result,
+      index: next,
+      list: routeList,
+      previous,
+      confirmed: confirmed ?? confirmedTracks.get(target),
+      direct: requestList === undefined && isDirectWatch(target),
+      canReplay: load?.replay !== undefined,
+    });
+    return {
+      owner,
+      player,
+      target,
+      method,
+      load,
+      verified,
+      confirmed,
+      rows,
+      current,
+      selected,
+      next,
+      routeList,
+      requestList,
+      action,
+      forward: action === "play" || action === "prepare",
+    } as const;
+  }
+
+  type PlaybackPlan = ReturnType<typeof planPlayback>;
+
+  function applyPlayback(plan: PlaybackPlan): void {
+    const { owner, player, target, load } = plan;
+    recordTrackType(target, plan.confirmed);
+    switch (plan.action) {
+      case "prepare":
+      case "reject":
+        return;
+      case "play":
+        acceptSong(plan);
+        return;
+      case "pause":
+        stopDirectClip(player);
+        return;
+      case "defer":
+        if (load?.replay !== undefined)
+          deferLoad(owner, player, target, load.list, load.replay);
+        stopPending();
+        if (
+          previous === undefined ||
+          previous.id === target ||
+          watchId() === target
+        )
+          block(true);
+        return;
+      case "skip":
+        skipClip(plan);
+    }
+  }
+
+  function acceptSong(plan: PlaybackPlan): void {
+    const { method, target, current, routeList, rows, next } = plan;
+    block(false);
+    const active = skips.current();
+    if (
+      method === "playVideo" &&
+      active?.origin?.id === target &&
+      (current === active.origin.index || current === active.index) &&
+      matchesWatch(active)
+    )
+      return;
+    stopPending();
+    if (previous?.list !== routeList) prior = undefined;
+    else if (previous?.id !== target) prior = previous;
+    previous = {
+      id: target,
+      index: next,
+      item: rows[next],
+      ...(routeList !== undefined ? { list: routeList } : {}),
+    };
+  }
+
+  function restorePrevious({ target, routeList, rows }: PlaybackPlan) {
+    if (confirmedTracks.get(target) === false && previous?.id === target) {
+      previous =
+        prior !== undefined && confirmedTracks.get(prior.id) !== false
+          ? prior
+          : undefined;
+      prior = undefined;
+    }
+    const list = routeList ?? previous?.list;
+    const retained = previous !== undefined ? rows.indexOf(previous.item) : -1;
+    if (
+      previous !== undefined &&
+      list !== undefined &&
+      previous.list !== list &&
+      (previous.list !== undefined || retained < 0)
+    ) {
+      previous = undefined;
+      prior = undefined;
+    }
+    if (previous === undefined || previous.id === target) block(true);
+    const old =
+      previous === undefined
+        ? undefined
+        : retained >= 0
+          ? retained
+          : queueTrack(rows[previous.index])?.id === previous.id
+            ? previous.index
+            : -1;
+    if (
+      previous !== undefined &&
+      old !== undefined &&
+      old >= 0 &&
+      old !== previous.index
+    )
+      previous = { ...previous, index: old };
+
+    return { old, list };
+  }
+  function skipClip(plan: PlaybackPlan): void {
+    const {
+      owner,
+      player,
+      target,
+      method,
+      rows,
+      selected,
+      next,
+      requestList,
+      verified,
+      confirmed,
+    } = plan;
+    const { old, list } = restorePrevious(plan);
+    if (next < 0) {
+      stopPending();
+      return;
+    }
+    const step = skipDirection(old, next, rows.length, repeatAll());
+    const recoverClip =
+      verified === false || (confirmed === false && method === "playVideo");
+    const request: Pending = {
+      queue: owner,
+      player,
+      id: target,
+      index: next,
+      ...(selected !== undefined ? { previous: selected.id } : {}),
+      ...(previous !== undefined ? { origin: previous } : {}),
+      ...(list !== undefined ? { list } : {}),
+      ...(requestList !== undefined ? { requestedList: requestList } : {}),
+      initialUrl: location.href,
+      ...(recoverClip ? { recoverClip: true } : {}),
+      step,
+    };
+
+    skips.enqueue(request);
+  }
+  function updateQueue(): void {
+    const value = read(currentApp(), "queue");
+    const owner = object(value) ? value : undefined;
+    if (owner !== undefined) watchPlayer(owner);
+    const playerValue = read(owner, "playerApi");
+    const player = object(playerValue) ? playerValue : undefined;
+    if (queue !== owner || currentPlayer !== player) {
+      queue = owner;
+      currentPlayer = player;
+      previous = undefined;
+      prior = undefined;
+
+      skips.reset();
+      stopDeferredLoad();
+    }
+    if (owner !== undefined && player !== undefined) guard(owner, player);
+    retry();
+    restorePlayback();
+  }
+
+  function allowVideo(player: Element, target: string): boolean {
+    const verified = playerTrack(player, target);
+    const plan =
+      queue !== undefined
+        ? planPlayback(
+            queue,
+            currentPlayer ?? player,
+            target,
+            "playVideo",
+            verified,
+          )
+        : undefined;
+    if (plan !== undefined) applyPlayback(plan);
+    const allowed = plan?.forward ?? verified ?? false;
+
+    return allowed;
+  }
+  function navigate() {
+    skips.navigate();
+    retry();
+    restorePlayback();
+  }
+  return {
+    updateQueue,
+    navigate,
+    allowVideo,
+    refresh: skips.refresh,
+    stopDeferredLoad,
+  };
+}

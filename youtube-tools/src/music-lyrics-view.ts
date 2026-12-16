@@ -478,19 +478,8 @@ export function renderLyrics(
     { onManualScroll: cancelStagger },
   );
 
-  function update(animate: boolean, force = false): void {
-    const time = video.currentTime * 1000;
-    const index = activeLyricIndex(lyrics, time);
-    const line = lyrics[index];
-    const row = rows[index];
-    if (line === undefined || row === undefined || !Number.isFinite(time))
-      return;
-    const elapsed = time - (previousTime ?? time);
-    previousTime = time;
-    if (video.seeking || elapsed < 0 || elapsed > cueContinuityLimit)
-      cancelStagger();
-
-    const gap = gaps.get(time < line.start ? index : index + 1);
+  function updateCounter(index: number, time: number) {
+    const gap = gaps.get(index);
     const inGap =
       gap !== undefined && time >= gap.start && time < gap.end
         ? gap
@@ -511,9 +500,13 @@ export function renderLyrics(
         updateInstrumentalProgress(inGap.counter, time, inGap.start, inGap.end);
     }
 
-    const nextActive =
-      inGap === undefined && time >= line.start ? row : undefined;
-    const continuousTransition =
+    return counter;
+  }
+  function canStagger(
+    nextActive: HTMLButtonElement | undefined,
+    elapsed: number,
+  ) {
+    return (
       active !== undefined &&
       nextActive !== undefined &&
       active !== nextActive &&
@@ -521,7 +514,25 @@ export function renderLyrics(
       !video.paused &&
       !video.seeking &&
       elapsed > 0 &&
-      elapsed <= cueContinuityLimit;
+      elapsed <= cueContinuityLimit
+    );
+  }
+  function update(animate: boolean, force = false): void {
+    const time = video.currentTime * 1000;
+    const index = activeLyricIndex(lyrics, time);
+    const line = lyrics[index];
+    const row = rows[index];
+    if (line === undefined || row === undefined || !Number.isFinite(time))
+      return;
+    const elapsed = time - (previousTime ?? time);
+    previousTime = time;
+    if (video.seeking || elapsed < 0 || elapsed > cueContinuityLimit)
+      cancelStagger();
+
+    const counter = updateCounter(time < line.start ? index : index + 1, time);
+    const nextActive =
+      counter === undefined && time >= line.start ? row : undefined;
+    const continuousTransition = canStagger(nextActive, elapsed);
     if (nextActive !== active) {
       active?.removeAttribute("aria-current");
       nextActive?.setAttribute("aria-current", "true");

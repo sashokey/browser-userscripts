@@ -87,8 +87,9 @@ export function read(value: unknown, ...keys: string[]): unknown {
       value = Reflect.get(value, key);
     }
     return value;
-  } catch {}
-  return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function svg(path: string): SVGSVGElement {

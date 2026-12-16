@@ -72,7 +72,7 @@ void test("audio changes reach the page global when Violentmonkey wraps window",
     },
   };
   const app = {
-    create(_element: object, config: { args: Args }) {
+    create(...[, config]: [object, { args: Args }]) {
       observed.push(config.args.audio_only);
       return player;
     },
@@ -94,7 +94,7 @@ void test("removing the Audio only preference restores ordinary player configura
   };
   const calls: (boolean | undefined)[] = [];
   const application = {
-    create(_element: object, config: { args: { audio_only?: boolean } }) {
+    create(...[, config]: [object, { args: { audio_only?: boolean } }]) {
       calls.push(config.args.audio_only);
       return {};
     },

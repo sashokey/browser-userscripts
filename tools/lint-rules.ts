@@ -44,10 +44,20 @@ export const safetyRules = {
   "no-useless-concat": "error",
   "no-console": "error",
   radix: "error",
-  "no-empty": ["error", { allowEmptyCatch: true }],
+  "no-empty": "error",
+  "@typescript-eslint/no-unused-vars": [
+    "error",
+    { args: "all", caughtErrors: "all" },
+  ],
   "@typescript-eslint/no-base-to-string": ["error", { checkUnknown: true }],
   "@typescript-eslint/only-throw-error": [
     "error",
     { allowThrowingAny: false, allowThrowingUnknown: false },
   ],
+} satisfies Linter.RulesRecord;
+
+export const sourceRules = {
+  complexity: ["error", 24],
+  "max-depth": ["error", 4],
+  "max-lines-per-function": ["error", { max: 320, skipBlankLines: true }],
 } satisfies Linter.RulesRecord;
