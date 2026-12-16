@@ -285,7 +285,8 @@ function availableFeedback(
     if (isWatchLaterIcon(row) && Boolean(read(command, "playlistEditEndpoint")))
       continue;
     const byIcon = resourceAction(row);
-    if (!Boolean(read(command, "feedbackEndpoint"))) {
+    const hasFeedback = Boolean(read(command, "feedbackEndpoint"));
+    if (!hasFeedback) {
       if (byIcon === undefined && otherMenuCommand(command)) continue;
       return;
     }

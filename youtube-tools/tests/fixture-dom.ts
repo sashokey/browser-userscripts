@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Script } from "node:vm";
 import { JSDOM, VirtualConsole } from "jsdom";
@@ -52,7 +53,9 @@ export async function withFixture(
   );
   const errors: Error[] = [];
   const console = new VirtualConsole();
-  console.on("jsdomError", (error) => errors.push(error));
+  console.on("jsdomError", (error) => {
+    errors.push(error);
+  });
   const dom = new JSDOM(
     `<!doctype html><html lang="${options.language ?? "en-US"}" dir="${options.direction ?? "ltr"}"><body>${options.html}</body></html>`,
     {
@@ -80,6 +83,7 @@ export class Fixture {
   readonly dom: JSDOM;
   readonly storage: Preferences;
   readonly local: Set<Listener> = new Set();
+  frameClock?: TestContext["mock"]["timers"];
   readonly geometry = new WeakMap<Element, DOMRect>();
 
   constructor(dom: JSDOM, options: FixtureOptions) {
@@ -230,7 +234,8 @@ export class Fixture {
 
   async until(predicate: () => unknown): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (Boolean(predicate())) return;
+      const ready = Boolean(predicate());
+      if (ready) return;
       await delay(15);
     }
     assert.fail(
@@ -239,11 +244,12 @@ export class Fixture {
   }
 
   async settle(): Promise<void> {
-    await new Promise<void>((resolve) =>
+    await new Promise<void>((resolve) => {
       this.window.requestAnimationFrame(() => {
         resolve();
-      }),
-    );
+      });
+      this.frameClock?.tick(17);
+    });
   }
 }
 

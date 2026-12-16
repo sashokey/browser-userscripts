@@ -482,6 +482,10 @@ export function music(): void {
     invoke(player, "pauseVideo");
   }
 
+  function hasPendingFetch(owner: object): boolean {
+    return Boolean(read(owner, "pendingFetchItemsRequest"));
+  }
+
   function preserveSelection(
     request: Pending,
     store: unknown,
@@ -517,8 +521,7 @@ export function music(): void {
       try {
         if (fetchAt !== undefined) {
           if (current === fetchAt) select(origin);
-          if (!Boolean(read(owner, "pendingFetchItemsRequest")))
-            select(fetchAt);
+          if (!hasPendingFetch(owner)) select(fetchAt);
         } else if (recover && current === origin) {
           select(request.index);
         }
@@ -563,7 +566,7 @@ export function music(): void {
       token !== undefined &&
       finished?.tokens.has(token) !== true &&
       request.refill?.tokens.has(token) !== true &&
-      !Boolean(read(owner, "pendingFetchItemsRequest"));
+      !hasPendingFetch(owner);
     if (
       !preserveSelection(
         request,

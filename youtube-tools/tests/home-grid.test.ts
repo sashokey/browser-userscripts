@@ -30,7 +30,9 @@ void test("desktop Home packs videos across full-width sections after hiding a M
     const grid = style("#contents");
     assert.equal(grid.display, "grid");
     assert.match(grid.gridAutoFlow, /\bdense\b/);
-    assert.match(grid.gridTemplateColumns, /--ytd-rich-grid-items-per-row/);
+    assert.equal(grid.gridTemplateColumns, "repeat(4, minmax(0px, 1fr))");
+    fixture.element("#contents").style.setProperty("--ytd-rich-grid-items-per-row", "3");
+    assert.equal(style("#contents").gridTemplateColumns, "repeat(3, minmax(0px, 1fr))");
     assert.equal(style("#next").width, "auto");
     assert.equal(style("ytd-rich-section-renderer").gridColumn, "1 / -1");
     assert.equal(style("ytd-continuation-item-renderer").gridColumn, "1 / -1");

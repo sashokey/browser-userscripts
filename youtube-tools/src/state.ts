@@ -48,7 +48,13 @@ export function listen(
 ): void {
   if (signal?.aborted === true) return;
   subscribers[key].add(run);
-  signal?.addEventListener("abort", () => subscribers[key].delete(run), {
-    once: true,
-  });
+  signal?.addEventListener(
+    "abort",
+    () => {
+      subscribers[key].delete(run);
+    },
+    {
+      once: true,
+    },
+  );
 }

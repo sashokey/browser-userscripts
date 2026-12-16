@@ -511,7 +511,13 @@ void test("Related suppresses pending clicks and allows retry after a missing co
         () => fixture.element("#alpha").dataset["nativeClicks"] === "2",
       );
     },
-    relatedSave,
+    {
+      ...relatedSave,
+      prepare(fixture) {
+        fixture.frameClock = t.mock.timers;
+        registerIcons(fixture);
+      },
+    },
   );
 });
 
@@ -883,6 +889,7 @@ void test("mobile bounds retries for a failed icon and stops on a native menu ma
         rows: [{ key: "interest", label: interest, icon: interestIcon }],
       },
       prepare: (fixture) => {
+        fixture.frameClock = t.mock.timers;
         registerMobileIcons(fixture, (name) => {
           requests.push(name);
           return Promise.reject(new Error("Unavailable"));
@@ -915,6 +922,7 @@ void test("mobile gives a stuck renderer a deadline and ignores its stale result
     },
     {
       prepare: (fixture) => {
+        fixture.frameClock = t.mock.timers;
         registerMobileIcons(fixture, (name) => {
           if (name === "dismissal") return paintIcon("M6 3L1 8");
           if (!first) return paintIcon("M1 3L6 8");
@@ -1472,7 +1480,9 @@ void test("a mobile feedback panel tap outside either button cannot activate the
     const panel = fixture.element("#alpha .ytt-feedback");
     const card = fixture.element("#alpha");
     let cardClicks = 0;
-    card.addEventListener("click", () => cardClicks++);
+    card.addEventListener("click", () => {
+      cardClicks++;
+    });
     const tap = new fixture.window.MouseEvent("click", {
       bubbles: true,
       cancelable: true,
@@ -1644,18 +1654,9 @@ void test("a throwing inline menu getter leaves the owned native action usable",
 void test("inline feedback updates when a native menu is replaced", () =>
   feedback("m.youtube.com", async (fixture) => {
     await action(fixture, "alpha", interest);
-    await fixture.evaluate((source) => {
-      const set: unknown = eval(`(${source})`);
-      const item = document.querySelector("#alpha");
-      if (typeof set !== "function" || item === null)
-        throw new Error("Missing fixture menu");
-      Reflect.apply(set, null, [
-        item,
-        {
-          actions: [{ label: "Not interested", icon: "HIDE", key: "interest" }],
-        },
-      ]);
-    }, setInlineMenu.toString());
+    setInlineMenu(fixture.element("#alpha"), {
+      actions: [{ label: "Not interested", icon: "HIDE", key: "interest" }],
+    });
     await fixture.until(
       () => !fixture.visible(actionSelector("alpha", channel)),
     );

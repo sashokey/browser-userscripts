@@ -14,13 +14,13 @@ async function grantFixture(t: TestContext) {
   const modules = join(cwd, "node_modules");
   const dependency = join(modules, "@violentmonkey/types");
   await mkdir(dependency, { recursive: true });
-  for (const name of [".bin", "typescript"])
+  for (const name of ["typescript", "typescript7"])
     await symlink(
       fileURLToPath(new URL("node_modules/" + name, project)),
       join(modules, name),
       "dir",
     );
-  for (const name of ["tools", "package.json"])
+  for (const name of ["tools", "package.json", "tsconfig.browser.json"])
     await cp(new URL(name, project), join(cwd, name), { recursive: true });
   await writeFile(
     join(dependency, "package.json"),
@@ -30,7 +30,8 @@ async function grantFixture(t: TestContext) {
     join(cwd, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: { strict: true, types: [], skipLibCheck: false },
-      include: ["youtube-tools.src.ts", ".build/*.d.ts"],
+      files: [".build/violentmonkey.d.ts"],
+      include: ["youtube-tools.src.ts"],
     }),
   );
   const env = { ...process.env };
@@ -70,10 +71,10 @@ void test("typecheck follows overloads, nested types and updated package signatu
     code,
     api.replace("Box<string>", "Box<boolean>"),
   );
-  assert.equal(update.status, 2, update.output);
+  assert.equal(update.status, 1, update.output);
   assert.match(
     update.output,
-    /Type 'boolean' is not assignable to type 'string'/,
+    /TS2322: Type 'boolean' is not assignable to type 'string'/,
   );
 });
 

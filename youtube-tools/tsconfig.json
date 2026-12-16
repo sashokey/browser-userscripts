@@ -6,6 +6,10 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "strict": true,
+    "isolatedModules": true,
+    "noUncheckedSideEffectImports": true,
+    "skipDefaultLibCheck": false,
+    "noCheck": false,
     "noImplicitReturns": true,
     "noPropertyAccessFromIndexSignature": true,
     "noFallthroughCasesInSwitch": true,
@@ -25,5 +29,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "files": [".build/violentmonkey.d.ts"],
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts", "**/*.mts", "**/*.cts"]
 }

@@ -64,7 +64,9 @@ async function browseLookups(
           });
         }
         target.append(document.createElement("section"));
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        });
         return lookups;
       } finally {
         for (const [method, descriptor] of originals)

@@ -153,7 +153,9 @@ function openMusic(mobile: boolean, saved: boolean | undefined) {
       });
       Object.defineProperty(event, "target", { value: this });
       document.dispatchEvent(event);
-      queueMicrotask(() => library.set(id, active));
+      queueMicrotask(() => {
+        library.set(id, active);
+      });
     }
   }
   const app = new Element("ytmusic-app");

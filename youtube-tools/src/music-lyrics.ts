@@ -264,8 +264,9 @@ export function musicLyrics(
         : undefined;
     const lyricsSelected = tabs !== undefined && selected(tabs.lyrics);
     const queueSelected = tabs !== undefined && selected(tabs.queue);
+    const hasPanelData = Boolean(data);
     const panel =
-      candidate != null && (rendersLyrics || (lyricsSelected && !Boolean(data)))
+      candidate != null && (rendersLyrics || (lyricsSelected && !hasPanelData))
         ? candidate
         : undefined;
     if (

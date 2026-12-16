@@ -1,10 +1,12 @@
+import { safetyRules } from "./tools/lint-rules.ts";
+import js from "@eslint/js";
 import { defineConfig, globalIgnores } from "eslint/config";
 import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(globalIgnores([".build/violentmonkey.d.ts"]), {
-  files: ["**/*.ts"],
-  extends: tseslint.configs.strictTypeChecked,
+  files: ["**/*.{ts,mts,cts}"],
+  extends: [js.configs.recommended, tseslint.configs.strictTypeChecked],
   languageOptions: {
     parserOptions: {
       projectService: true,
@@ -14,8 +16,10 @@ export default defineConfig(globalIgnores([".build/violentmonkey.d.ts"]), {
   linterOptions: {
     noInlineConfig: true,
     reportUnusedDisableDirectives: "error",
+    reportUnusedInlineConfigs: "error",
   },
   rules: {
+    ...safetyRules,
     "@typescript-eslint/strict-boolean-expressions": [
       "error",
       {

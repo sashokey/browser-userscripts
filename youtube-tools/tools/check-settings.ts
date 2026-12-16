@@ -1,3 +1,5 @@
+import { safetyRules } from "./lint-rules.ts";
+import js from "@eslint/js";
 import assert from "node:assert/strict";
 import { relative, resolve } from "node:path";
 import { ESLint } from "eslint";
@@ -5,9 +7,9 @@ import { defineConfig } from "eslint/config";
 import ts from "typescript";
 import tseslint from "typescript-eslint";
 
-function checkedFiles(): string[] {
+function checkedProject(path: string) {
   const project = ts.getParsedCommandLineOfConfigFile(
-    resolve("tsconfig.json"),
+    resolve(path),
     {},
     {
       ...ts.sys,
@@ -19,10 +21,37 @@ function checkedFiles(): string[] {
     },
   );
   assert.ok(project !== undefined);
-  const { options, fileNames } = project;
-  assert.equal(options.noCheck === true, false, "noCheck");
+  for (const error of project.errors)
+    assert.fail(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
+  checkCompilerOptions(project.options);
+  return project;
+}
+
+function checkedFiles(): string[] {
+  const project = checkedProject("tsconfig.json");
+  const browser = checkedProject("tsconfig.browser.json");
+  assert.deepEqual(browser.options.types, [], "browser ambient types");
+  const included = new Set(project.fileNames);
+  const scripts = new Set(browser.fileNames);
+  const files = ts.sys.readDirectory(
+    process.cwd(),
+    [".ts", ".mts", ".cts"],
+    ["node_modules", ".build"],
+  );
+  for (const file of files) {
+    const path = relative(process.cwd(), file);
+    assert.ok(included.has(file), path + " missing from TypeScript");
+    if (path.endsWith(".src.ts") || /^src[\\/]/.test(path))
+      assert.ok(scripts.has(file), path + " missing from browser TypeScript");
+  }
+  return files;
+}
+
+function checkCompilerOptions(options: ts.CompilerOptions) {
   for (const flag of [
     "strict",
+    "noUncheckedSideEffectImports",
+    "isolatedModules",
     "noImplicitReturns",
     "noImplicitOverride",
     "noFallthroughCasesInSwitch",
@@ -47,7 +76,6 @@ function checkedFiles(): string[] {
     "strictPropertyInitialization",
     "strictBuiltinIteratorReturn",
     "useUnknownInCatchVariables",
-    "noUncheckedSideEffectImports",
   ] as const)
     assert.notEqual(options[flag], false, flag);
   for (const flag of [
@@ -55,21 +83,10 @@ function checkedFiles(): string[] {
     "allowUnreachableCode",
     "allowUnusedLabels",
     "skipLibCheck",
+    "skipDefaultLibCheck",
+    "noCheck",
   ] as const)
     assert.equal(options[flag], false, flag);
-
-  const included = new Set(fileNames);
-  const files = ts.sys.readDirectory(
-    process.cwd(),
-    [".ts"],
-    ["node_modules", ".build"],
-  );
-  for (const file of files)
-    assert.ok(
-      included.has(file),
-      relative(process.cwd(), file) + " missing from TypeScript",
-    );
-  return files;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -80,8 +97,9 @@ async function requiredRules() {
   const reference = new ESLint({
     overrideConfigFile: true,
     overrideConfig: defineConfig({
-      files: ["**/*.ts"],
-      extends: tseslint.configs.strictTypeChecked,
+      files: ["**/*.{ts,mts,cts}"],
+      extends: [js.configs.recommended, tseslint.configs.strictTypeChecked],
+      rules: safetyRules,
     }),
   });
   const config: unknown =
@@ -148,6 +166,7 @@ for (const file of files) {
     {
       noInlineConfig: true,
       reportUnusedDisableDirectives: 2,
+      reportUnusedInlineConfigs: 2,
     },
     path,
   );

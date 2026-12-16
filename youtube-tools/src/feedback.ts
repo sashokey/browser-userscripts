@@ -444,7 +444,9 @@ export function feedback(): void {
         });
       }
       observedMobileBars.clear();
-      next.forEach((bar) => observedMobileBars.add(bar));
+      next.forEach((bar) => {
+        observedMobileBars.add(bar);
+      });
     }
 
     function clipMobileControls(): void {
@@ -932,9 +934,9 @@ export function feedback(): void {
       function updateTree(node: Node): void {
         if (!(node instanceof Element) || node.matches(".ytt-feedback")) return;
         if (node.matches(cardSelector)) updated.add(node);
-        node
-          .querySelectorAll(cardSelector)
-          .forEach((card) => updated.add(card));
+        node.querySelectorAll(cardSelector).forEach((card) => {
+          updated.add(card);
+        });
       }
       for (const record of records) {
         if (
