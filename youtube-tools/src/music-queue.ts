@@ -125,6 +125,7 @@ function nextTrack(
   rejected: number,
   repeat: boolean,
   confirmedTracks: ReadonlyMap<string, boolean>,
+  yearBlocked: (videoId: string) => boolean,
 ) {
   const routeList = watchList();
   for (let count = 1; count < rows.length; count++) {
@@ -147,7 +148,8 @@ function nextTrack(
           candidateList ?? routeList,
           request.origin,
         )
-      )
+      ) ||
+      yearBlocked(candidate.id)
     )
       continue;
 
@@ -165,6 +167,7 @@ export function createQueue(
   stillActive: ActivePlayer,
   confirmedTracks: ReadonlyMap<string, boolean>,
   preserveSelection: SelectionGuard,
+  yearBlocked: (videoId: string) => boolean,
 ) {
   let pending: Pending | undefined;
   let completed:
@@ -295,7 +298,14 @@ export function createQueue(
       );
     }
 
-    const item = nextTrack(request, rows, rejected, repeat, confirmedTracks);
+    const item = nextTrack(
+      request,
+      rows,
+      rejected,
+      repeat,
+      confirmedTracks,
+      yearBlocked,
+    );
     if (item !== undefined) {
       const select = read(owner, "selectQueueItem");
       stopPending();

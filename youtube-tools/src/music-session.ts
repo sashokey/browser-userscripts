@@ -34,6 +34,7 @@ export function playbackSession(
   currentApp: () => Element | null,
   recordTrackType: (target: string, confirmed: boolean | undefined) => void,
   confirmedTracks: ReadonlyMap<string, boolean>,
+  yearBlocked: (videoId: string) => boolean,
 ) {
   let queue: object | undefined;
   let currentPlayer: object | undefined;
@@ -59,7 +60,12 @@ export function playbackSession(
       return plan.forward;
     },
   });
-  const skips = createQueue(stillActive, confirmedTracks, preserveSelection);
+  const skips = createQueue(
+    stillActive,
+    confirmedTracks,
+    preserveSelection,
+    yearBlocked,
+  );
   const { stopPending, stopDirectClip } = skips;
   function stillActive(owner: object, player: object): boolean {
     const app = currentApp();
@@ -89,7 +95,8 @@ export function playbackSession(
       return;
     const confirmed =
       confirmedTracks.get(playing) ?? playerTrack(currentPlayer, playing);
-    if (confirmed ?? previous?.id === playing) block(false);
+    if ((confirmed ?? previous?.id === playing) && !yearBlocked(playing))
+      block(false);
   }
 
   function planPlayback(
@@ -127,7 +134,9 @@ export function playbackSession(
       index: next,
       list: routeList,
       previous,
-      confirmed: confirmed ?? confirmedTracks.get(target),
+      confirmed: yearBlocked(target)
+        ? false
+        : (confirmed ?? confirmedTracks.get(target)),
       direct: requestList === undefined && isDirectWatch(target),
       canReplay: load?.replay !== undefined,
     });
@@ -203,12 +212,13 @@ export function playbackSession(
     };
   }
 
+  function excluded(target: string) {
+    return confirmedTracks.get(target) === false || yearBlocked(target);
+  }
+
   function restorePrevious({ target, routeList, rows }: PlaybackPlan) {
-    if (confirmedTracks.get(target) === false && previous?.id === target) {
-      previous =
-        prior !== undefined && confirmedTracks.get(prior.id) !== false
-          ? prior
-          : undefined;
+    if (previous?.id === target && excluded(target)) {
+      previous = prior !== undefined && !excluded(prior.id) ? prior : undefined;
       prior = undefined;
     }
     const list = routeList ?? previous?.list;
@@ -311,7 +321,8 @@ export function playbackSession(
           )
         : undefined;
     if (plan !== undefined) applyPlayback(plan);
-    const allowed = plan?.forward ?? verified ?? false;
+    const allowed =
+      plan?.forward ?? (verified === true && !yearBlocked(target));
 
     return allowed;
   }

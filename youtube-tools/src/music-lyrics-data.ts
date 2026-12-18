@@ -1,3 +1,5 @@
+import { musicRequest } from "./music-request.ts";
+
 export type TimedLyric = { text: string; start: number; end: number };
 export const lyricsTimeout = 8000;
 
@@ -55,27 +57,6 @@ function parseTimedLyrics(data: unknown): TimedLyric[] | undefined {
   return timed.length > 0 ? timed : undefined;
 }
 
-async function request(
-  endpoint: "next" | "browse",
-  client: { clientName: string; clientVersion: string; platform: string },
-  body: { videoId: string } | { browseId: string },
-  signal: AbortSignal,
-): Promise<unknown> {
-  signal.throwIfAborted();
-  const result = await fetch(`/youtubei/v1/${endpoint}?prettyPrint=false`, {
-    method: "POST",
-    credentials: "omit",
-    redirect: "error",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ context: { client }, ...body }),
-    signal,
-  });
-  if (!result.ok) return;
-  const data: unknown = await result.json();
-  signal.throwIfAborted();
-  return data;
-}
-
 export async function fetchTimedLyrics(
   videoId: string,
   webVersion: string,
@@ -87,7 +68,7 @@ export async function fetchTimedLyrics(
     return;
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(timeout)]);
   try {
-    const watch = await request(
+    const watch = await musicRequest(
       "next",
       {
         clientName: "WEB_REMIX",
@@ -120,7 +101,7 @@ export async function fetchTimedLyrics(
       const available = readField(renderer, "unselectable") !== true;
       onAvailability?.(available, browseId);
       if (!available) return;
-      const lyrics = await request(
+      const lyrics = await musicRequest(
         "browse",
         {
           clientName: "ANDROID_MUSIC",

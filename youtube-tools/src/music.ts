@@ -11,30 +11,34 @@ import {
   playbackVideo,
 } from "./music-tracks.ts";
 import { playbackSession } from "./music-session.ts";
+import { yearSelector } from "./music-year.ts";
+import { releaseFilter } from "./music-release.ts";
 const appSelector = "ytmusic-app";
 const musicRows =
   "ytmusic-two-row-item-renderer,ytmusic-responsive-list-item-renderer,ytmusic-card-shelf-renderer,ytmusic-player-queue-item";
 const filtered = "data-youtube-tools-video";
 const queueSelector = "ytmusic-player-queue,ytmusic-player-queue-item";
 export function music(): void {
+  const version = () =>
+    id(invoke(read(unsafeWindow, "ytcfg"), "get", "INNERTUBE_CLIENT_VERSION"));
   const syncLibrary = musicLibrary();
-  const syncLyrics = musicLyrics(
-    (video) => {
-      const player = video.closest("#movie_player");
-      const playing = id(read(invoke(player, "getVideoData"), "video_id"));
-      const route = watchId();
-      if (route !== undefined && playing !== undefined && route !== playing)
-        return;
-      return route ?? playing;
-    },
-    () =>
-      id(
-        invoke(read(unsafeWindow, "ytcfg"), "get", "INNERTUBE_CLIENT_VERSION"),
-      ),
-  );
+  const syncLyrics = musicLyrics((video) => {
+    const player = video.closest("#movie_player");
+    const playing = id(read(invoke(player, "getVideoData"), "video_id"));
+    const route = watchId();
+    if (route !== undefined && playing !== undefined && route !== playing)
+      return;
+    return route ?? playing;
+  }, version);
   let app: Element | null = null;
   let appLifetime: AbortController | undefined;
   const confirmedTracks = new Map<string, boolean>();
+  const years = releaseFilter(version, update);
+  const syncYear = yearSelector((year) => {
+    years.select(year);
+    app?.querySelectorAll(musicRows).forEach(update);
+    refresh();
+  });
 
   GM_addStyle(`[${filtered}]{display:none!important}
     :root[${blocked}] ytmusic-player,
@@ -42,7 +46,7 @@ export function music(): void {
     :root[${blocked}] ytmusic-player-bar .thumbnail-image-wrapper{visibility:hidden!important}`);
 
   const { updateQueue, navigate, allowVideo, refresh, stopDeferredLoad } =
-    playbackSession(() => app, recordTrackType, confirmedTracks);
+    playbackSession(() => app, recordTrackType, confirmedTracks, years.blocked);
   function recordTrackType(
     target: string,
     confirmed: boolean | undefined,
@@ -62,7 +66,8 @@ export function music(): void {
     row.toggleAttribute(
       filtered,
       candidate !== undefined &&
-        (confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true,
+        ((confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true ||
+          years.blocked(candidate.id, row)),
     );
   }
 
@@ -77,6 +82,20 @@ export function music(): void {
     updateQueue();
     syncLyrics(app);
     if (records.some(libraryMutation)) syncLibrary(app);
+    if (
+      records.some(
+        ({ target, addedNodes }) =>
+          target instanceof Element &&
+          (target.closest("ytmusic-nav-bar") !== null ||
+            Array.from(addedNodes).some(
+              (node) =>
+                node instanceof Element &&
+                (node.matches("ytmusic-nav-bar") ||
+                  node.querySelector("ytmusic-nav-bar") !== null),
+            )),
+      )
+    )
+      syncYear(app);
     const changed = new Set<Element>();
     let queueChanged = false;
     for (const record of records) {
@@ -110,12 +129,14 @@ export function music(): void {
       appLifetime?.abort();
       appLifetime = undefined;
       confirmedTracks.clear();
+      years.cancel();
       stopDeferredLoad();
     }
     app = root;
     observer.disconnect();
     observeAppTree(lifecycle, app);
     updateQueue();
+    syncYear(app);
     syncLyrics(app);
     if (app === null) {
       syncLibrary(null);
@@ -124,12 +145,16 @@ export function music(): void {
     if (appLifetime === undefined) {
       appLifetime = new AbortController();
 
-      navigation(navigate, appLifetime.signal);
+      navigation(() => {
+        if (years.navigate()) app?.querySelectorAll(musicRows).forEach(update);
+        navigate();
+      }, appLifetime.signal);
     }
     observer.observe(app, {
       subtree: true,
       childList: true,
       characterData: true,
+      attributeFilter: ["href"],
     });
     syncLibrary(app);
     for (const row of app.querySelectorAll(musicRows)) update(row);
