@@ -157,6 +157,58 @@ void test("desktop shortcuts work before the guide loads and adopt its icons whe
     },
   ));
 
+void test("desktop rail keeps shortcut icons and native spacing without labels", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      language: "ru",
+      html: `<style>ytd-mini-guide-entry-renderer a#endpoint { padding: 8px 0 }</style>
+        <ytd-app><ytd-mini-guide-renderer rail no-labels>
+          ${[
+            compactEntry("/", "Главная"),
+            compactEntry("/shorts/", "Shorts"),
+            compactEntry("/feed/you", "Вы"),
+            compactEntry("/feed/subscriptions", "Подписки"),
+            compactEntry("#", "Ещё"),
+          ]
+            .join("")
+            .replaceAll(
+              "<ytd-mini-guide-entry-renderer>",
+              "<ytd-mini-guide-entry-renderer rail no-labels>",
+            )
+            .replaceAll('class="title"', 'class="title" hidden')}
+        </ytd-mini-guide-renderer></ytd-app>`,
+    },
+    async (fixture) => {
+      const guide = fixture.element("ytd-mini-guide-renderer");
+      assert.deepEqual(
+        Array.from(guide.querySelectorAll("a"), (link) =>
+          link.getAttribute("href"),
+        ),
+        ["/", "/playlist?list=WL", "/feed/you", "/feed/history", "#"],
+      );
+      const home = fixture.element('ytd-mini-guide-renderer a[href="/"]');
+      const padding = (link: Element) =>
+        fixture.window.getComputedStyle(link).padding;
+      for (const [href, label] of [
+        ["/playlist?list=WL", "Смотреть позже"],
+        ["/feed/history", "История"],
+      ] as const) {
+        const selector = `ytd-mini-guide-renderer a[href="${href}"]`;
+        const link = fixture.element(selector);
+        assert.equal(link.getAttribute("aria-label"), label);
+        assert.equal(fixture.visible(selector + " svg"), true);
+        assert.equal(fixture.visible(selector + " .title"), false);
+        assert.equal(padding(link), padding(home));
+      }
+      for (const item of [guide, ...guide.querySelectorAll("[no-labels]")])
+        item.removeAttribute("no-labels");
+      await fixture.settle();
+      assert.equal(fixture.visible('a[href="/playlist?list=WL"] .title'), true);
+      assert.equal(fixture.visible('a[href="/feed/history"] .title'), true);
+    },
+  ));
+
 void test("desktop Watch later fits two lines in the standard compact button height", () =>
   withFixture(
     {

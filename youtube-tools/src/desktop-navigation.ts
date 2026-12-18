@@ -29,9 +29,13 @@ const shortcuts: readonly Shortcut[] = [
 ];
 
 export function desktopNavigation(): void {
-  const watchLaterShortcut = `ytd-mini-guide-renderer ${endpoint}[${shortcutAttribute}][href="${watchLaterHref}"]`;
+  const shortcut = `${endpoint}[${shortcutAttribute}]`;
+  const watchLaterShortcut = `ytd-mini-guide-renderer:not([no-labels]) ${shortcut}[href="${watchLaterHref}"]`;
   GM_addStyle(
     `ytd-masthead #buttons > ytd-button-renderer:has(> yt-button-shape > button path[d="${createIcon}"]){display:none!important}
+     ytd-mini-guide-renderer[no-labels] ${shortcut} > .title {
+       display: none !important;
+     }
      ${watchLaterShortcut} {
        padding-top: 8px;
        padding-bottom: 6px;
