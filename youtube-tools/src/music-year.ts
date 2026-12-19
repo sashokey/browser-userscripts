@@ -1,7 +1,38 @@
 const cast = "ytmusic-nav-bar #right-content > ytmusic-cast-button";
+const storageKey = "musicReleaseYear";
+const yearCount = 5;
+const current = new Date().getFullYear();
 
-export function yearSelector(change: (year: number) => void) {
-  const current = new Date().getFullYear();
+function supportedYear(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value <= current &&
+    value > current - yearCount
+  );
+}
+
+export function savedYear(): number {
+  try {
+    const stored = GM_getValue<unknown>(storageKey, current);
+    return supportedYear(stored) ? stored : current;
+  } catch {
+    return current;
+  }
+}
+
+function saveYear(year: number): void {
+  try {
+    GM_setValue(storageKey, year);
+  } catch {
+    return;
+  }
+}
+
+export function yearSelector(
+  initialYear: number,
+  change: (year: number) => void,
+) {
   let control: HTMLSelectElement | undefined;
 
   GM_addStyle(`
@@ -44,20 +75,17 @@ export function yearSelector(change: (year: number) => void) {
       ? "Год релиза до выбранного включительно"
       : "Release year up to and including";
     select.setAttribute("aria-label", select.title);
-    for (let offset = 0; offset < 5; offset++) {
+    for (let offset = 0; offset < yearCount; offset++) {
       const option = document.createElement("option");
       option.textContent = String(current - offset);
       select.append(option);
     }
+    select.value = String(initialYear);
     select.addEventListener("change", () => {
       const year = Number(select.value);
-      if (
-        select.isConnected &&
-        Number.isInteger(year) &&
-        year <= current &&
-        year > current - 5
-      )
-        change(year);
+      if (!select.isConnected || !supportedYear(year)) return;
+      saveYear(year);
+      change(year);
     });
     return select;
   }

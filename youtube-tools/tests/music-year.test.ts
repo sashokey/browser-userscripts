@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withFixture, type Fixture } from "./fixture-dom.ts";
+import { preferences, withFixture, type Fixture } from "./fixture-dom.ts";
 
 const cast = "<ytmusic-cast-button></ytmusic-cast-button>";
 const header = `<ytmusic-nav-bar><div id="right-content">${cast}</div></ytmusic-nav-bar>`;
@@ -340,6 +340,89 @@ void test("Music rechecks recycled tracks on link-only changes without refetchin
       assert.equal(fixture.visible("#old"), true);
     },
   );
+});
+
+function displayedYear(fixture: Fixture) {
+  const field = fixture.element(control);
+  assert.ok(field instanceof fixture.window.HTMLSelectElement);
+  return field.value;
+}
+
+void test("Music restores the release cutoff on reload before the header is mounted", async () => {
+  const storage = preferences();
+  const base = { host: "music.youtube.com" as const, storage };
+  await withFixture(
+    { ...base, html: `<ytmusic-app>${header}</ytmusic-app>` },
+    (fixture) => {
+      setYear(fixture, current - 3);
+    },
+  );
+  await withFixture(
+    {
+      ...base,
+      html: app.replace(header, ""),
+      prepare: populate,
+      fetch: (url, init) => {
+        assert.ok(typeof url === "string" && typeof init?.body === "string");
+        return Promise.resolve(
+          release(init.body.includes("MPREold") ? current - 4 : current - 1),
+        );
+      },
+    },
+    async (fixture) => {
+      await fixture.until(() => fixture.visible("#old"));
+      assert.equal(fixture.visible("#new"), false);
+      fixture.element("ytmusic-app").insertAdjacentHTML("afterbegin", header);
+      await fixture.settle();
+      assert.equal(displayedYear(fixture), String(current - 3));
+      setYear(fixture, current);
+      assert.equal(fixture.visible("#new"), true);
+    },
+  );
+  await withFixture({ ...base, html: app, prepare: populate }, (fixture) => {
+    assert.equal(displayedYear(fixture), String(current));
+    assert.equal(fixture.visible("#new"), true);
+  });
+});
+
+void test("Music ignores an expired or malformed cutoff instead of hiding songs", async () => {
+  for (const value of [
+    current - 5,
+    current + 1,
+    current - 1.5,
+    String(current - 1),
+    null,
+  ]) {
+    const storage = preferences({ musicReleaseYear: value });
+    await withFixture(
+      { host: "music.youtube.com", html: app, storage, prepare: populate },
+      (fixture) => {
+        assert.equal(displayedYear(fixture), String(current));
+        assert.equal(fixture.visible("#new"), true);
+        assert.equal(storage.values.get("musicReleaseYear"), value);
+      },
+    );
+  }
+});
+
+void test("Music ignores changes from a detached year field and retains the oldest valid selection", async () => {
+  const storage = preferences();
+  const base = {
+    host: "music.youtube.com" as const,
+    storage,
+    html: `<ytmusic-app>${header}</ytmusic-app>`,
+  };
+  await withFixture(base, (fixture) => {
+    setYear(fixture, current - 4);
+    const field = fixture.element(control);
+    assert.ok(field instanceof fixture.window.HTMLSelectElement);
+    field.remove();
+    field.value = String(current);
+    fixture.signal(field, "change");
+  });
+  await withFixture(base, (fixture) => {
+    assert.equal(displayedYear(fixture), String(current - 4));
+  });
 });
 
 void test("Music reserves separate space for the year, the arrow and its outer inset", () =>

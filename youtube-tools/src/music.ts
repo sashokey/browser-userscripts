@@ -11,7 +11,7 @@ import {
   playbackVideo,
 } from "./music-tracks.ts";
 import { playbackSession } from "./music-session.ts";
-import { yearSelector } from "./music-year.ts";
+import { savedYear, yearSelector } from "./music-year.ts";
 import { releaseFilter } from "./music-release.ts";
 const appSelector = "ytmusic-app";
 const musicRows =
@@ -36,7 +36,9 @@ export function music(): void {
   const years = releaseFilter(version, update, () => {
     refresh();
   });
-  const syncYear = yearSelector((year) => {
+  const initialYear = savedYear();
+  years.select(initialYear);
+  const syncYear = yearSelector(initialYear, (year) => {
     years.select(year);
     app?.querySelectorAll(musicRows).forEach(update);
     refresh();
