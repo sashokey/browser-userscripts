@@ -6,19 +6,35 @@ export function yearSelector(change: (year: number) => void) {
 
   GM_addStyle(`
     select[data-ytt-year] {
+      appearance: none;
       flex: none;
       margin-inline-end: 8px;
-      padding: 6px 8px;
+      padding-block: 6px;
+      padding-inline-start: 12px;
+      padding-inline-end: 32px;
       border: none;
       border-radius: 16px;
-      background: rgba(255,255,255,.1);
+      background-color: rgba(255,255,255,.1);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 5.5 8 10.5 13 5.5' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-position: right 10px center;
+      background-size: 16px 16px;
+      background-repeat: no-repeat;
       color: inherit;
       color-scheme: dark;
-      font: 500 14px Roboto, sans-serif;
+      font: 500 14px/20px Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
       cursor: pointer;
     }
-    select[data-ytt-year]:hover { background: rgba(255,255,255,.2) }
+    select[data-ytt-year]:dir(rtl) { background-position: left 10px center }
+    select[data-ytt-year]:hover { background-color: rgba(255,255,255,.2) }
     select[data-ytt-year]:focus-visible { outline: 2px solid currentColor }
+    @media (forced-colors: active) {
+      select[data-ytt-year] {
+        appearance: auto;
+        background-image: none;
+        padding-inline-end: 12px;
+      }
+    }
   `);
 
   function create(): HTMLSelectElement {

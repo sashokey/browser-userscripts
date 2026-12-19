@@ -342,6 +342,30 @@ void test("Music rechecks recycled tracks on link-only changes without refetchin
   );
 });
 
+void test("Music reserves separate space for the year, the arrow and its outer inset", () =>
+  withFixture(
+    { host: "music.youtube.com", html: `<ytmusic-app>${header}</ytmusic-app>` },
+    (fixture) => {
+      const select = fixture.element(control);
+      assert.ok(select instanceof fixture.window.HTMLSelectElement);
+      const style = fixture.window.getComputedStyle(select);
+      assert.equal(style.appearance, "none");
+      assert.notEqual(style.backgroundImage, "none");
+      const arrow = Number.parseFloat(style.backgroundSize);
+      const inset = Number(
+        /(?:100% - |right )(\d+)px/u.exec(style.backgroundPosition)?.[1],
+      );
+      assert.ok(arrow >= 12 && inset >= 8);
+      assert.ok(Number.parseFloat(style.paddingInlineStart) >= 10);
+      assert.ok(Number.parseFloat(style.paddingInlineEnd) >= arrow + inset + 4);
+      assert.equal(
+        select.getAttribute("aria-label"),
+        "Release year up to and including",
+      );
+      assert.equal(select.tabIndex, 0);
+    },
+  ));
+
 void test("Music restores one five-year selector immediately before Cast when the header changes", () =>
   withFixture(
     { host: "music.youtube.com", html: `<ytmusic-app>${header}</ytmusic-app>` },
