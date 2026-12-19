@@ -51,7 +51,8 @@ function response(videoId: string, year = 2023) {
 
 function render(fixture: Fixture, entry: Entry, section = "#contents") {
   const row = fixture.document.createElement("ytmusic-player-queue-item");
-  row.id = entry.playlistPanelVideoRenderer.videoId;
+  const id = entry.playlistPanelVideoRenderer.videoId;
+  if (fixture.document.getElementById(id) === null) row.id = id;
   Object.assign(row, { data: entry.playlistPanelVideoRenderer });
   const play = fixture.document.createElement("ytmusic-play-button-renderer");
   play.id = "play-button";
@@ -263,6 +264,21 @@ void test("The pending next song plays after its release year is resolved", asyn
       assert.deepEqual(app.selected, []);
     },
   );
+});
+
+void test("autoplay skips a recommendation that would replay the last song", () => {
+  const app = playback();
+  app.enableAutoplay();
+  app.recommendations.push(
+    item(origin, audio, "RDAMPL-local"),
+    item(candidate, audio, "RDAMPL-local"),
+  );
+  return withFixture(app.options, async (fixture) => {
+    app.start();
+    app.next();
+    await fixture.settle();
+    assert.deepEqual(app.selected, [candidate]);
+  });
 });
 
 for (const scenario of ["on", "off", "repeat", "backward"] as const) {

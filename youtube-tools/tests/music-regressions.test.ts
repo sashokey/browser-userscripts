@@ -990,6 +990,40 @@ void test("the last song requests native continuation past a hidden tail without
   assert.deepEqual(feed.app.selections, [9]);
 });
 
+void test("a radio refill skips a duplicate of the playing song before selecting a different track", async () => {
+  const feed = recommendations();
+  openRecommendations(feed);
+  feed.requestVideo();
+  await nextTurn();
+  feed.finish([item(songId, song), item("new-song", song)], "more");
+  await nextTurn();
+  assert.deepEqual(feed.app.selections, [10]);
+  assert.deepEqual(feed.requests, ["first"]);
+});
+
+void test("a radio page with only the playing song continues to the next page", async () => {
+  const feed = recommendations();
+  openRecommendations(feed);
+  feed.requestVideo();
+  await nextTurn();
+  feed.finish([item(songId, song)], "more");
+  await nextTurn();
+  assert.deepEqual(feed.app.selections, []);
+  assert.deepEqual(feed.requests, ["first", "more"]);
+  feed.finish([item("new-song", song)]);
+  await nextTurn();
+  assert.deepEqual(feed.app.selections, [10]);
+});
+
+void test("a finite playlist keeps an intentional duplicate after a skipped clip", async () => {
+  const feed = recommendations("", false);
+  feed.queue.getItems().push(item(songId, song), item("new-song", song));
+  openRecommendations(feed);
+  feed.requestVideo();
+  await nextTurn();
+  assert.deepEqual(feed.app.selections, [9]);
+});
+
 void test("repeated Next waits for an existing native continuation", async () => {
   const feed = recommendations();
   openRecommendations(feed);

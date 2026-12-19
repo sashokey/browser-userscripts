@@ -133,6 +133,10 @@ function nextTrack(
   release: CheckRelease,
 ): NextTrack {
   const routeList = watchList();
+  const previousRadioSong =
+    !repeat && request.step === 1 && infiniteQueue(read(request.queue, "store"))
+      ? request.origin?.id
+      : undefined;
   for (let count = 1; count < rows.length; count++) {
     const next = rejected + count * request.step;
     if (!repeat && (next < 0 || next >= rows.length)) break;
@@ -142,6 +146,7 @@ function nextTrack(
     const candidateList = queueList(item);
     if (
       candidate === undefined ||
+      candidate.id === previousRadioSong ||
       (request.list !== undefined &&
         candidateList !== undefined &&
         request.list !== candidateList) ||
@@ -166,6 +171,7 @@ function nextTrack(
 
 function recommendation(
   store: unknown,
+  previousSong: string,
   confirmedTracks: ReadonlyMap<string, boolean>,
   release: CheckRelease,
 ): HTMLElement | "pending" | undefined {
@@ -178,6 +184,7 @@ function recommendation(
     const candidate = queueTrack(entry);
     if (
       candidate === undefined ||
+      candidate.id === previousSong ||
       (confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true
     )
       continue;
@@ -243,7 +250,7 @@ export function createQueue(
     const store = read(owner, "store");
     const autoplay =
       request.step === 1
-        ? recommendation(store, confirmedTracks, release)
+        ? recommendation(store, origin.id, confirmedTracks, release)
         : undefined;
     if (autoplay === "pending") return;
     const token = id(read(owner, "continuation"));
