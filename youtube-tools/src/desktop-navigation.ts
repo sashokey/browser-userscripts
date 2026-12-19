@@ -36,6 +36,9 @@ export function desktopNavigation(): void {
      ytd-mini-guide-renderer[no-labels] ${shortcut} > .title {
        display: none !important;
      }
+     ytd-mini-guide-entry-renderer:has(> a[${shortcutAttribute}]) #ally-menu-button {
+       display: none !important;
+     }
      ${watchLaterShortcut} {
        padding-top: 8px;
        padding-bottom: 6px;
@@ -79,9 +82,10 @@ function watchGuides(root: Element, signal: AbortSignal): void {
       observer.observe(root, { childList: true, subtree: true });
     }
 
-    if (compact !== null)
-      for (const shortcut of shortcuts)
-        replaceShortcut(compact, expanded, shortcut);
+    if (compact === null) return;
+    for (const shortcut of shortcuts)
+      replaceShortcut(compact, expanded, shortcut);
+    placeHistoryBeforeYou(compact);
   }
 
   signal.addEventListener(
@@ -93,6 +97,26 @@ function watchGuides(root: Element, signal: AbortSignal): void {
   );
   navigation(update, signal);
   update();
+}
+
+function placeHistoryBeforeYou(compact: Element): void {
+  const links = compact.querySelectorAll(
+    `${endpoint}[href="/feed/you"],${endpoint}[${shortcutAttribute}][href="/feed/history"]`,
+  );
+  if (
+    links.length !== 2 ||
+    links[0]?.getAttribute("href") !== "/feed/you" ||
+    links[1]?.getAttribute("href") !== "/feed/history"
+  )
+    return;
+  const account = links[0].parentElement;
+  const history = links[1].parentElement;
+  if (
+    account !== null &&
+    history !== null &&
+    account.parentElement === history.parentElement
+  )
+    account.before(history);
 }
 
 function replaceShortcut(

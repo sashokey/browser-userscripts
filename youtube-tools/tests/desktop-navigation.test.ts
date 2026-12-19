@@ -185,7 +185,7 @@ void test("desktop rail keeps shortcut icons and native spacing without labels",
         Array.from(guide.querySelectorAll("a"), (link) =>
           link.getAttribute("href"),
         ),
-        ["/", "/playlist?list=WL", "/feed/you", "/feed/history", "#"],
+        [...updatedRoutes, "#"],
       );
       const home = fixture.element('ytd-mini-guide-renderer a[href="/"]');
       const padding = (link: Element) =>
@@ -206,6 +206,48 @@ void test("desktop rail keeps shortcut icons and native spacing without labels",
       await fixture.settle();
       assert.equal(fixture.visible('a[href="/playlist?list=WL"] .title'), true);
       assert.equal(fixture.visible('a[href="/feed/history"] .title'), true);
+    },
+  ));
+
+void test("the compact guide keeps History before You after YouTube moves the original entries", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      language: "ru",
+      html: `<ytd-app>${compactGuide.replaceAll("</ytd-mini-guide-entry-renderer>", '<button id="ally-menu-button">Menu</button></ytd-mini-guide-entry-renderer>')}${expandedGuide}</ytd-app>`,
+    },
+    async (fixture) => {
+      const guide = fixture.element("ytd-mini-guide-renderer");
+      const account = fixture.element(
+        'ytd-mini-guide-renderer a[href="/feed/you"]',
+      );
+      const history = fixture.element(
+        'ytd-mini-guide-renderer a[href="/feed/history"]',
+      );
+      const accountEntry = account.parentElement;
+      const historyEntry = history.parentElement;
+      assert.ok(accountEntry !== null && historyEntry !== null);
+      for (const labels of [false, true]) {
+        guide.toggleAttribute("no-labels", !labels);
+        historyEntry.before(accountEntry);
+        await fixture.settle();
+        assert.deepEqual(
+          Array.from(guide.querySelectorAll("a"), (link) =>
+            link.getAttribute("href"),
+          ),
+          updatedRoutes,
+        );
+        assert.equal(guide.querySelector('a[href="/feed/you"]'), account);
+        assert.equal(guide.querySelector('a[href="/feed/history"]'), history);
+      }
+      assert.equal(
+        fixture.visible('a[href="/feed/history"] + #ally-menu-button'),
+        false,
+      );
+      assert.equal(
+        fixture.visible('a[href="/feed/you"] + #ally-menu-button'),
+        true,
+      );
     },
   ));
 
