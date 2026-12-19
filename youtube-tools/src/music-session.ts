@@ -1,4 +1,5 @@
 import { read } from "./dom.ts";
+import { radioDuplicates } from "./music-duplicates.ts";
 import {
   decidePlayback,
   type PlaybackMethod,
@@ -30,6 +31,26 @@ import {
 } from "./music-queue.ts";
 import { deferredPlayback, type Load } from "./music-load.ts";
 import type { ReleaseStatus } from "./music-release.ts";
+
+function targetIndex(
+  rows: readonly unknown[],
+  current: number,
+  target: string,
+  requestList: string | undefined,
+): number {
+  const matchesTarget = (row: unknown) => {
+    if (queueTrack(row)?.id !== target) return false;
+    const list = queueList(row);
+    return (
+      requestList === undefined ||
+      requestList === list ||
+      (list === undefined &&
+        watchId() === target &&
+        watchList() === requestList)
+    );
+  };
+  return matchesTarget(rows[current]) ? current : rows.findIndex(matchesTarget);
+}
 
 export function playbackSession(
   currentApp: () => Element | null,
@@ -115,26 +136,23 @@ export function playbackSession(
     const current = currentIndex(owner);
     const selected = queueTrack(rows[current]);
     const requestList = load?.list;
-    const matchesTarget = (row: unknown) => {
-      if (queueTrack(row)?.id !== target) return false;
-      const list = queueList(row);
-      return (
-        requestList === undefined ||
-        requestList === list ||
-        (list === undefined &&
-          watchId() === target &&
-          watchList() === requestList)
-      );
-    };
-    const next = matchesTarget(rows[current])
-      ? current
-      : rows.findIndex(matchesTarget);
+    const next = targetIndex(rows, current, target, requestList);
     const result = queueTrack(rows[next]);
     const routeList = requestList ?? queueList(rows[next]) ?? watchList();
     const confirmed = verified ?? playerTrack(player, target);
     const known = confirmed ?? confirmedTracks.get(target);
+    const duplicate =
+      previous !== undefined &&
+      previous.list === routeList &&
+      previous.item !== rows[next] &&
+      next >= 0 &&
+      radioDuplicates(owner, rows, confirmedTracks, previous.index)?.has(
+        next,
+      ) === true;
     const year =
-      (known ?? result?.allowed) === false ? "blocked" : release(target);
+      duplicate || (known ?? result?.allowed) === false
+        ? "blocked"
+        : release(target);
     const action =
       year === "pending"
         ? load?.replay !== undefined

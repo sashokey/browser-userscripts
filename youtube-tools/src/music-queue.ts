@@ -1,4 +1,9 @@
 import { read } from "./dom.ts";
+import {
+  autoplayDuplicates,
+  infiniteQueue,
+  radioDuplicates,
+} from "./music-duplicates.ts";
 import { allowsQueueTrack, type Selection } from "./music-playback.ts";
 import type { ReleaseStatus } from "./music-release.ts";
 import {
@@ -67,10 +72,6 @@ export function matchesWatch(request: Pending): boolean {
   );
 }
 
-function infiniteQueue(store: unknown): boolean {
-  return read(invoke(store, "getState"), "queue", "isInfinite") === true;
-}
-
 export function repeatAll(): boolean {
   return (
     read(document.querySelector("ytmusic-player-bar"), "repeatMode") === "ALL"
@@ -133,10 +134,12 @@ function nextTrack(
   release: CheckRelease,
 ): NextTrack {
   const routeList = watchList();
-  const previousRadioSong =
-    !repeat && request.step === 1 && infiniteQueue(read(request.queue, "store"))
-      ? request.origin?.id
-      : undefined;
+  const duplicates = radioDuplicates(
+    request.queue,
+    rows,
+    confirmedTracks,
+    request.origin?.index ?? -1,
+  );
   for (let count = 1; count < rows.length; count++) {
     const next = rejected + count * request.step;
     if (!repeat && (next < 0 || next >= rows.length)) break;
@@ -146,7 +149,7 @@ function nextTrack(
     const candidateList = queueList(item);
     if (
       candidate === undefined ||
-      candidate.id === previousRadioSong ||
+      duplicates?.has(index) === true ||
       (request.list !== undefined &&
         candidateList !== undefined &&
         request.list !== candidateList) ||
@@ -171,7 +174,7 @@ function nextTrack(
 
 function recommendation(
   store: unknown,
-  previousSong: string,
+  main: readonly unknown[],
   confirmedTracks: ReadonlyMap<string, boolean>,
   release: CheckRelease,
 ): HTMLElement | "pending" | undefined {
@@ -180,11 +183,12 @@ function recommendation(
     return;
   const entries = read(state, "automixItems");
   if (!Array.isArray(entries)) return;
-  for (const entry of entries) {
+  const duplicates = autoplayDuplicates(main, entries, confirmedTracks);
+  for (const [index, entry] of entries.entries()) {
     const candidate = queueTrack(entry);
     if (
       candidate === undefined ||
-      candidate.id === previousSong ||
+      duplicates.has(main.length + index) ||
       (confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true
     )
       continue;
@@ -250,7 +254,7 @@ export function createQueue(
     const store = read(owner, "store");
     const autoplay =
       request.step === 1
-        ? recommendation(store, origin.id, confirmedTracks, release)
+        ? recommendation(store, rows, confirmedTracks, release)
         : undefined;
     if (autoplay === "pending") return;
     const token = id(read(owner, "continuation"));

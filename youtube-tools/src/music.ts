@@ -1,6 +1,7 @@
 import { navigation, observeAppTree, read } from "./dom.ts";
 import { libraryMutation, musicLibrary } from "./music-library.ts";
 import { musicLyrics } from "./music-lyrics.ts";
+import { duplicateAttribute, updateDuplicates } from "./music-duplicates.ts";
 import {
   block,
   blocked,
@@ -44,7 +45,7 @@ export function music(): void {
     refresh();
   });
 
-  GM_addStyle(`[${filtered}]{display:none!important}
+  GM_addStyle(`[${filtered}],[${duplicateAttribute}]{display:none!important}
     :root[${blocked}] ytmusic-player,
     :root[${blocked}] ytmusic-player-bar .content-info-wrapper,
     :root[${blocked}] ytmusic-player-bar .thumbnail-image-wrapper{visibility:hidden!important}`);
@@ -59,8 +60,10 @@ export function music(): void {
       confirmedTracks.set(target, confirmed);
       const root = app;
       queueMicrotask(() => {
-        if (root?.isConnected === true && root === app)
+        if (root?.isConnected === true && root === app) {
           root.querySelectorAll(musicRows).forEach(update);
+          updateDuplicates(root, confirmedTracks);
+        }
       });
     }
   }
@@ -120,7 +123,10 @@ export function music(): void {
     }
     for (const row of changed) update(row);
 
-    if (queueChanged) refresh();
+    if (queueChanged) {
+      updateDuplicates(app, confirmedTracks);
+      refresh();
+    }
   });
   const lifecycle = new MutationObserver(() => {
     if (app?.isConnected !== true) attach();
@@ -151,6 +157,7 @@ export function music(): void {
 
       navigation(() => {
         if (years.navigate()) app?.querySelectorAll(musicRows).forEach(update);
+        if (app !== null) updateDuplicates(app, confirmedTracks);
         navigate();
       }, appLifetime.signal);
     }
@@ -158,10 +165,11 @@ export function music(): void {
       subtree: true,
       childList: true,
       characterData: true,
-      attributeFilter: ["href"],
+      attributeFilter: ["href", "selected"],
     });
     syncLibrary(app);
     for (const row of app.querySelectorAll(musicRows)) update(row);
+    updateDuplicates(app, confirmedTracks);
   }
 
   block(watchId() !== undefined);

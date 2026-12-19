@@ -134,6 +134,124 @@ function playback() {
   };
 }
 
+const mainRows = "#queue #contents > ytmusic-player-queue-item";
+const autoRows = "#queue #automix-contents > ytmusic-player-queue-item";
+
+function visiblePositions(fixture: Fixture, selector = mainRows) {
+  return Array.from(fixture.document.querySelectorAll(selector)).flatMap(
+    (element, index) =>
+      element.getClientRects().length > 0 ? [index + 1] : [],
+  );
+}
+
+void test("Music keeps one occurrence of each recording across radio pages and recycled rows", () => {
+  const app = playback();
+  app.queue.continuation = "more";
+  app.rows.splice(1, 1, item(candidate), item("middle00001"));
+  return withFixture(app.options, async (fixture) => {
+    const copy = item(origin);
+    const other = item("another0001");
+    app.rows.push(copy, other, item(candidate));
+    const copyButton = render(fixture, copy);
+    render(fixture, other);
+    render(fixture, item(candidate));
+    for (const row of fixture.document.querySelectorAll(mainRows))
+      row.append("Same artist and title");
+    await fixture.settle();
+    assert.deepEqual(visiblePositions(fixture), [1, 2, 3, 5]);
+    const reused = copyButton.parentElement;
+    assert.ok(reused !== null);
+    Object.assign(reused, {
+      data: item("changed0001").playlistPanelVideoRenderer,
+    });
+    reused.append("New song");
+    fixture.element("#" + candidate).remove();
+    await fixture.settle();
+    assert.deepEqual(visiblePositions(fixture), [1, 2, 3, 4, 5]);
+    assert.equal(fixture.document.querySelectorAll(mainRows).length, 5);
+  });
+});
+
+void test("Music keeps the active occurrence visible and restores explicit playlist duplicates on navigation", () => {
+  const app = playback();
+  app.queue.continuation = "more";
+  app.rows.splice(1, 1, item(candidate), item(origin));
+  return withFixture(app.options, async (fixture) => {
+    const active = fixture.element(mainRows + ":last-child");
+    active.setAttribute("selected", "");
+    app.queue.store.dispatch({ payload: 2 });
+    await fixture.settle();
+    assert.deepEqual(visiblePositions(fixture), [2, 3]);
+    active.removeAttribute("selected");
+    app.queue.store.dispatch({ payload: 1 });
+    await fixture.settle();
+    assert.deepEqual(visiblePositions(fixture), [1, 2]);
+    app.queue.continuation = undefined;
+    fixture.navigate("/watch?v=" + candidate + "&list=PL-user");
+    await fixture.settle();
+    assert.deepEqual(visiblePositions(fixture), [1, 2, 3]);
+  });
+});
+
+void test("A hidden clip cannot displace a playable occurrence in the same radio", () => {
+  const app = playback();
+  app.queue.continuation = "more";
+  app.rows.push(item(clip), item(clip));
+  return withFixture(app.options, (fixture) => {
+    assert.deepEqual(visiblePositions(fixture), [1, 3]);
+  });
+});
+
+for (const direction of ["forward", "backward", "filtered tail"] as const) {
+  void test(
+    "Music skips a duplicate of an earlier radio song during " +
+      direction +
+      " navigation",
+    () => {
+      const app = playback();
+      app.queue.continuation = "more";
+      const middle = "middle00001";
+      const last = "another0001";
+      app.rows.splice(1, 1, item(middle), item(origin), item(last));
+      if (direction === "filtered tail")
+        app.rows.splice(2, 0, item(clip, video));
+      return withFixture(app.options, async (fixture) => {
+        const backward = direction === "backward";
+        app.queue.store.dispatch({ payload: backward ? 3 : 1 });
+        const before = backward ? last : middle;
+        app.queue.playerApi.loadVideoByPlayerVars({ video_id: before });
+        app.queue.store.dispatch({ payload: 2 });
+        app.queue.playerApi.loadVideoByPlayerVars({
+          video_id: direction === "filtered tail" ? clip : origin,
+        });
+        await fixture.settle();
+        assert.deepEqual(app.loads, [before]);
+        assert.deepEqual(app.selected, [backward ? middle : last]);
+      });
+    },
+  );
+}
+
+void test("Music removes repeated recommendations within autoplay and against the main list", () => {
+  const app = playback();
+  app.rows.unshift(item("earlier0001"));
+  app.enableAutoplay();
+  app.recommendations.push(
+    item("earlier0001", audio, "RDAMPL-local"),
+    item(candidate, audio, "RDAMPL-local"),
+    item(candidate, audio, "RDAMPL-local"),
+  );
+  return withFixture(app.options, async (fixture) => {
+    app.queue.store.dispatch({ payload: 1 });
+    app.start();
+    app.queue.store.dispatch({ payload: 2 });
+    app.queue.playerApi.loadVideoByPlayerVars({ video_id: clip });
+    await fixture.settle();
+    assert.deepEqual(visiblePositions(fixture, autoRows), [2]);
+    assert.deepEqual(app.selected, [candidate]);
+  });
+});
+
 async function applyFilter(fixture: Fixture) {
   const control = fixture.element("select");
   assert.ok(control instanceof fixture.window.HTMLSelectElement);
