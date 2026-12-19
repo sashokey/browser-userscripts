@@ -33,7 +33,9 @@ export function music(): void {
   let app: Element | null = null;
   let appLifetime: AbortController | undefined;
   const confirmedTracks = new Map<string, boolean>();
-  const years = releaseFilter(version, update);
+  const years = releaseFilter(version, update, () => {
+    refresh();
+  });
   const syncYear = yearSelector((year) => {
     years.select(year);
     app?.querySelectorAll(musicRows).forEach(update);
@@ -46,7 +48,7 @@ export function music(): void {
     :root[${blocked}] ytmusic-player-bar .thumbnail-image-wrapper{visibility:hidden!important}`);
 
   const { updateQueue, navigate, allowVideo, refresh, stopDeferredLoad } =
-    playbackSession(() => app, recordTrackType, confirmedTracks, years.blocked);
+    playbackSession(() => app, recordTrackType, confirmedTracks, years.status);
   function recordTrackType(
     target: string,
     confirmed: boolean | undefined,
@@ -67,7 +69,7 @@ export function music(): void {
       filtered,
       candidate !== undefined &&
         ((confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true ||
-          years.blocked(candidate.id, row)),
+          years.status(candidate.id, row) !== "allowed"),
     );
   }
 

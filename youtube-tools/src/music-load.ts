@@ -33,6 +33,7 @@ export function deferredPlayback(
     target: string,
     requestedList: string | undefined,
     replay: () => void,
+    waitingForRelease?: () => boolean,
   ): void {
     const list = requestedList ?? currentList();
     const initialUrl = location.href;
@@ -104,11 +105,19 @@ export function deferredPlayback(
         discard();
         return;
       }
-      if (onTarget) {
-        committedList ??= routeList;
-        pauseDisplacedSong();
+      if (
+        onTarget ||
+        (waitingForRelease !== undefined && location.href === initialUrl)
+      ) {
+        if (onTarget) {
+          committedList ??= routeList;
+          pauseDisplacedSong();
+        }
 
-        if (readyToReplay(routeList, expired)) {
+        if (
+          readyToReplay(routeList, expired) &&
+          waitingForRelease?.() !== true
+        ) {
           stopDeferredLoad();
           replay();
           return;

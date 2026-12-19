@@ -84,7 +84,10 @@ type Lookup = {
   album: string | undefined;
   videoId: string;
   rows: Set<Element>;
+  playback: boolean;
 };
+
+export type ReleaseStatus = "allowed" | "blocked" | "pending";
 
 async function lookup(
   job: Lookup,
@@ -129,6 +132,7 @@ async function lookup(
 export function releaseFilter(
   version: () => string | undefined,
   update: (row: Element) => void,
+  playbackChanged: () => void,
 ) {
   const current = new Date().getFullYear();
   let limit = current;
@@ -166,16 +170,17 @@ export function releaseFilter(
     if (result === undefined) failed.add(key);
     else remember(key, result);
     for (const row of job.rows) if (row.isConnected) update(row);
+    if (job.playback) playbackChanged();
     pump();
   }
 
-  function blocked(videoId: string, row?: Element) {
-    if (limit === current) return false;
+  function status(videoId: string, row?: Element): ReleaseStatus {
+    if (limit === current) return "allowed";
     const local = row === undefined ? undefined : localYear(row);
     if (local !== undefined) remember(videoId, local);
     const cached = years.get(videoId);
-    if (cached !== undefined) return cached > limit;
-    if (!/^[\w-]{11}$/u.test(videoId)) return true;
+    if (cached !== undefined) return cached > limit ? "blocked" : "allowed";
+    if (!/^[\w-]{11}$/u.test(videoId)) return "blocked";
     const release =
       (row === undefined ? undefined : albumId(row)) ?? songs.get(videoId);
     if (release !== undefined) songs.set(videoId, release);
@@ -185,18 +190,26 @@ export function releaseFilter(
     const known = years.get(key);
     if (known !== undefined) {
       remember(videoId, known);
-      return known > limit;
+      return known > limit ? "blocked" : "allowed";
     }
-    if (failed.has(key)) return true;
+    if (failed.has(key)) return "blocked";
     let job = pending.get(key);
     if (job === undefined) {
-      job = { album, videoId, rows: new Set() };
+      job = { album, videoId, rows: new Set(), playback: false };
       pending.set(key, job);
       queue.push(job);
     }
     if (row !== undefined) job.rows.add(row);
+    else if (!job.playback) {
+      job.playback = true;
+      const position = queue.indexOf(job);
+      if (position > 0) {
+        queue.splice(position, 1);
+        queue.unshift(job);
+      }
+    }
     pump();
-    return true;
+    return "pending";
   }
 
   function cancel() {
@@ -221,5 +234,5 @@ export function releaseFilter(
     return true;
   }
 
-  return { blocked, cancel, select, navigate };
+  return { status, cancel, select, navigate };
 }

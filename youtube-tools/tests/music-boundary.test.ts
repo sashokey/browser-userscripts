@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { withFixture, type Fixture } from "./fixture-dom.ts";
+
+const list = "RDTM-local";
+const origin = "playing0001";
+const candidate = "allowed0001";
+const clip = "blocked0001";
+const audio = "MUSIC_VIDEO_TYPE_ATV";
+const video = "MUSIC_VIDEO_TYPE_OMV";
+const header =
+  "<ytmusic-nav-bar><div id='right-content'><ytmusic-cast-button></ytmusic-cast-button></div></ytmusic-nav-bar>";
+const panel =
+  "<ytmusic-player-queue id='queue'><div id='contents'></div><div id='automix-contents'></div></ytmusic-player-queue>";
+
+function item(videoId: string, musicVideoType = audio, playlistId = list) {
+  const watchEndpoint = {
+    videoId,
+    playlistId,
+    watchEndpointMusicSupportedConfigs: {
+      watchEndpointMusicConfig: { musicVideoType },
+    },
+  };
+  return {
+    playlistPanelVideoRenderer: {
+      videoId,
+      navigationEndpoint: { watchEndpoint },
+    },
+  };
+}
+type Entry = ReturnType<typeof item>;
+
+function deferred<T>() {
+  let resolve: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  assert.ok(resolve !== undefined);
+  return { promise, resolve };
+}
+
+function response(videoId: string, year = 2023) {
+  return Response.json({
+    videoDetails: {
+      videoId,
+      shortDescription: "Released on: " + String(year) + "-03-01",
+    },
+  });
+}
+
+function render(fixture: Fixture, entry: Entry, section = "#contents") {
+  const row = fixture.document.createElement("ytmusic-player-queue-item");
+  row.id = entry.playlistPanelVideoRenderer.videoId;
+  Object.assign(row, { data: entry.playlistPanelVideoRenderer });
+  const play = fixture.document.createElement("ytmusic-play-button-renderer");
+  play.id = "play-button";
+  row.append(play);
+  fixture.element(section).append(row);
+  return play;
+}
+
+function playback() {
+  const rows = [item(origin), item(clip, video)];
+  const recommendations: Entry[] = [];
+  const loads: string[] = [];
+  const selected: string[] = [];
+  let index = 0;
+  let autoplay = false;
+  const playerApi = {
+    loadVideoByPlayerVars({ video_id }: { video_id: string }) {
+      loads.push(video_id);
+    },
+  };
+  const continuation: {
+    continuation: string | undefined;
+    pendingFetchItemsRequest: Promise<undefined> | undefined;
+  } = { continuation: undefined, pendingFetchItemsRequest: undefined };
+  const queue = {
+    playerApi,
+    getItems: () => rows,
+    getCurrentItemIndex: () => index,
+    selectQueueItem(entry: Entry) {
+      selected.push(entry.playlistPanelVideoRenderer.videoId);
+    },
+    store: {
+      getState: () => ({
+        queue: {
+          autoplay,
+          automixItems: recommendations,
+          isInfinite: queue.continuation !== undefined,
+        },
+      }),
+      dispatch({ payload }: { payload: number }) {
+        index = payload;
+      },
+    },
+    ...continuation,
+  };
+  function prepare(fixture: Fixture) {
+    Reflect.set(fixture.window, "ytcfg", { get: () => "1.0.0" });
+    Object.assign(fixture.element("ytmusic-app"), { queue });
+    for (const entry of rows) render(fixture, entry);
+    for (const entry of recommendations) {
+      const play = render(fixture, entry, "#automix-contents");
+      play.addEventListener("click", () => {
+        queue.selectQueueItem(entry);
+      });
+    }
+  }
+  return {
+    options: {
+      host: "music.youtube.com" as const,
+      path: "/watch?v=" + origin + "&list=" + list,
+      html: "<ytmusic-app>" + header + panel + "</ytmusic-app>",
+      prepare,
+    },
+    rows,
+    queue,
+    loads,
+    selected,
+    recommendations,
+    enableAutoplay() {
+      autoplay = true;
+    },
+    start() {
+      playerApi.loadVideoByPlayerVars({ video_id: origin });
+    },
+    next() {
+      index = 1;
+      playerApi.loadVideoByPlayerVars({ video_id: clip });
+    },
+  };
+}
+
+async function applyFilter(fixture: Fixture) {
+  const control = fixture.element("select");
+  assert.ok(control instanceof fixture.window.HTMLSelectElement);
+  control.value = String(new Date().getFullYear() - 1);
+  fixture.signal(control, "change");
+  await fixture.until(() => fixture.visible("#" + origin));
+}
+
+for (const scenario of [
+  "late year",
+  "release beyond page timeout",
+  "too new",
+  "navigation",
+  "new selection",
+] as const) {
+  void test(
+    "Music waits for the final queue page to resolve a release year: " +
+      scenario,
+    async (t) => {
+      const app = playback();
+      const page = deferred<undefined>();
+      const metadata = deferred<Response>();
+      const more = "another0001";
+      await withFixture(
+        {
+          ...app.options,
+          fetch: (url, init) => {
+            assert.ok(typeof url === "string" && url.includes("/player"));
+            const body = init?.body;
+            assert.ok(typeof body === "string");
+            const id = /"videoId":"([\w-]{11})"/u.exec(body)?.[1];
+            assert.ok(id !== undefined);
+            return id === candidate
+              ? metadata.promise
+              : Promise.resolve(response(id));
+          },
+        },
+        async (fixture) => {
+          await applyFilter(fixture);
+          if (scenario === "release beyond page timeout") {
+            t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+            fixture.frameClock = t.mock.timers;
+          }
+          app.start();
+          app.queue.continuation = "last";
+          app.queue.pendingFetchItemsRequest = page.promise;
+          app.next();
+          await fixture.settle();
+          assert.equal(app.queue.getCurrentItemIndex(), 0);
+          if (scenario === "release beyond page timeout")
+            t.mock.timers.tick(4100);
+          const song = item(candidate);
+          app.rows.push(song);
+          render(fixture, song);
+          const later = item(more);
+          app.rows.push(later);
+          render(fixture, later);
+          app.queue.continuation = undefined;
+          app.queue.pendingFetchItemsRequest = undefined;
+          page.resolve(undefined);
+          await nextTurn();
+          await fixture.settle();
+          await fixture.until(() => fixture.visible("#" + more));
+          assert.deepEqual(
+            app.selected,
+            [],
+            "a later song must not overtake an unverified one",
+          );
+          if (scenario === "navigation")
+            fixture.navigate("/watch?v=changed0001&list=different");
+          if (scenario === "new selection") {
+            app.queue.store.dispatch({ payload: 3 });
+            app.queue.playerApi.loadVideoByPlayerVars({ video_id: more });
+          }
+          if (scenario === "release beyond page timeout") {
+            t.mock.timers.tick(4100);
+          }
+          metadata.resolve(
+            response(
+              candidate,
+              scenario === "too new" ? new Date().getFullYear() : 2023,
+            ),
+          );
+          await nextTurn();
+          await fixture.settle();
+          assert.deepEqual(
+            app.selected,
+            scenario === "navigation" || scenario === "new selection"
+              ? []
+              : [scenario === "too new" ? more : candidate],
+          );
+          assert.deepEqual(
+            app.loads,
+            scenario === "new selection" ? [origin, more] : [origin],
+          );
+        },
+      );
+    },
+  );
+}
+
+void test("The pending next song plays after its release year is resolved", async () => {
+  const app = playback();
+  const metadata = deferred<Response>();
+  app.rows.splice(1, 1, item(candidate));
+  await withFixture(
+    {
+      ...app.options,
+      fetch: (url, init) => {
+        assert.ok(typeof url === "string" && url.includes("/player"));
+        assert.ok(typeof init?.body === "string");
+        return init.body.includes(candidate)
+          ? metadata.promise
+          : Promise.resolve(response(origin));
+      },
+    },
+    async (fixture) => {
+      await applyFilter(fixture);
+      app.start();
+      app.queue.store.dispatch({ payload: 1 });
+      app.queue.playerApi.loadVideoByPlayerVars({ video_id: candidate });
+      await fixture.settle();
+      assert.deepEqual(app.loads, [origin]);
+      metadata.resolve(response(candidate));
+      await fixture.until(() => fixture.visible("#" + candidate));
+      await fixture.settle();
+      assert.deepEqual(app.loads, [origin, candidate]);
+      assert.deepEqual(app.selected, []);
+    },
+  );
+});
+
+for (const scenario of ["on", "off", "repeat", "backward"] as const) {
+  void test(
+    "Music respects autoplay at a finite hidden tail: " + scenario,
+    () => {
+      const app = playback();
+      if (scenario !== "off") app.enableAutoplay();
+      app.recommendations.push(
+        item("video000001", video, "RDAMPL-local"),
+        item(candidate, audio, "RDAMPL-local"),
+      );
+      if (scenario === "backward") {
+        app.rows.reverse();
+        app.queue.store.dispatch({ payload: 1 });
+      }
+      return withFixture(app.options, async (fixture) => {
+        if (scenario === "repeat") {
+          const bar = fixture.document.createElement("ytmusic-player-bar");
+          Object.assign(bar, { repeatMode: "ALL" });
+          fixture.element("ytmusic-app").append(bar);
+        }
+        app.start();
+        if (scenario === "backward") {
+          app.queue.store.dispatch({ payload: 0 });
+          app.queue.playerApi.loadVideoByPlayerVars({ video_id: clip });
+        } else app.next();
+        await fixture.settle();
+        assert.deepEqual(
+          app.selected,
+          scenario === "on"
+            ? [candidate]
+            : scenario === "repeat"
+              ? [origin]
+              : [],
+        );
+        assert.deepEqual(app.loads, [origin]);
+      });
+    },
+  );
+}

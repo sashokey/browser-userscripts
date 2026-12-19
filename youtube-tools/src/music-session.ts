@@ -29,12 +29,13 @@ import {
   matchesWatch,
 } from "./music-queue.ts";
 import { deferredPlayback, type Load } from "./music-load.ts";
+import type { ReleaseStatus } from "./music-release.ts";
 
 export function playbackSession(
   currentApp: () => Element | null,
   recordTrackType: (target: string, confirmed: boolean | undefined) => void,
   confirmedTracks: ReadonlyMap<string, boolean>,
-  yearBlocked: (videoId: string) => boolean,
+  release: (videoId: string) => ReleaseStatus,
 ) {
   let queue: object | undefined;
   let currentPlayer: object | undefined;
@@ -64,7 +65,7 @@ export function playbackSession(
     stillActive,
     confirmedTracks,
     preserveSelection,
-    yearBlocked,
+    release,
   );
   const { stopPending, stopDirectClip } = skips;
   function stillActive(owner: object, player: object): boolean {
@@ -95,7 +96,10 @@ export function playbackSession(
       return;
     const confirmed =
       confirmedTracks.get(playing) ?? playerTrack(currentPlayer, playing);
-    if ((confirmed ?? previous?.id === playing) && !yearBlocked(playing))
+    if (
+      (confirmed ?? previous?.id === playing) &&
+      release(playing) === "allowed"
+    )
       block(false);
   }
 
@@ -128,18 +132,24 @@ export function playbackSession(
     const result = queueTrack(rows[next]);
     const routeList = requestList ?? queueList(rows[next]) ?? watchList();
     const confirmed = verified ?? playerTrack(player, target);
-    const action = decidePlayback({
-      method,
-      track: result,
-      index: next,
-      list: routeList,
-      previous,
-      confirmed: yearBlocked(target)
-        ? false
-        : (confirmed ?? confirmedTracks.get(target)),
-      direct: requestList === undefined && isDirectWatch(target),
-      canReplay: load?.replay !== undefined,
-    });
+    const known = confirmed ?? confirmedTracks.get(target);
+    const year =
+      (known ?? result?.allowed) === false ? "blocked" : release(target);
+    const action =
+      year === "pending"
+        ? load?.replay !== undefined
+          ? "defer"
+          : "reject"
+        : decidePlayback({
+            method,
+            track: result,
+            index: next,
+            list: routeList,
+            previous,
+            confirmed: year === "blocked" ? false : known,
+            direct: requestList === undefined && isDirectWatch(target),
+            canReplay: load?.replay !== undefined,
+          });
     return {
       owner,
       player,
@@ -154,6 +164,7 @@ export function playbackSession(
       next,
       routeList,
       requestList,
+      year,
       action,
       forward: action === "play" || action === "prepare",
     } as const;
@@ -176,7 +187,16 @@ export function playbackSession(
         return;
       case "defer":
         if (load?.replay !== undefined)
-          deferLoad(owner, player, target, load.list, load.replay);
+          deferLoad(
+            owner,
+            player,
+            target,
+            load.list,
+            load.replay,
+            plan.year === "pending"
+              ? () => release(target) === "pending"
+              : undefined,
+          );
         stopPending();
         if (
           previous === undefined ||
@@ -213,7 +233,9 @@ export function playbackSession(
   }
 
   function excluded(target: string) {
-    return confirmedTracks.get(target) === false || yearBlocked(target);
+    return (
+      confirmedTracks.get(target) === false || release(target) === "blocked"
+    );
   }
 
   function restorePrevious({ target, routeList, rows }: PlaybackPlan) {
@@ -322,7 +344,7 @@ export function playbackSession(
         : undefined;
     if (plan !== undefined) applyPlayback(plan);
     const allowed =
-      plan?.forward ?? (verified === true && !yearBlocked(target));
+      plan?.forward ?? (verified === true && release(target) === "allowed");
 
     return allowed;
   }
@@ -335,7 +357,10 @@ export function playbackSession(
     updateQueue,
     navigate,
     allowVideo,
-    refresh: skips.refresh,
+    refresh: () => {
+      retry();
+      skips.refresh();
+    },
     stopDeferredLoad,
   };
 }

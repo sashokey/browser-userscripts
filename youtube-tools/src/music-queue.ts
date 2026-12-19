@@ -1,5 +1,6 @@
 import { read } from "./dom.ts";
 import { allowsQueueTrack, type Selection } from "./music-playback.ts";
+import type { ReleaseStatus } from "./music-release.ts";
 import {
   type ActivePlayer,
   block,
@@ -12,13 +13,14 @@ import {
   queueList,
   queueTimeout,
   queueTrack,
+  track,
   watchId,
   watchList,
 } from "./music-tracks.ts";
 type Refill = {
   tokens: Set<string>;
   request: unknown;
-  timeout: ReturnType<typeof setTimeout>;
+  timeout?: ReturnType<typeof setTimeout>;
 };
 export type Pending = {
   queue: object;
@@ -119,14 +121,17 @@ function locateRejected(request: Pending, rows: unknown[]) {
   }
   return rejected;
 }
+type CheckRelease = (videoId: string) => ReleaseStatus;
+type NextTrack = { item: unknown } | "pending" | undefined;
+
 function nextTrack(
   request: Pending,
   rows: unknown[],
   rejected: number,
   repeat: boolean,
   confirmedTracks: ReadonlyMap<string, boolean>,
-  yearBlocked: (videoId: string) => boolean,
-) {
+  release: CheckRelease,
+): NextTrack {
   const routeList = watchList();
   for (let count = 1; count < rows.length; count++) {
     const next = rejected + count * request.step;
@@ -148,15 +153,49 @@ function nextTrack(
           candidateList ?? routeList,
           request.origin,
         )
-      ) ||
-      yearBlocked(candidate.id)
+      )
     )
       continue;
 
-    return item;
+    const status = release(candidate.id);
+    if (status === "pending") return "pending";
+    if (status === "allowed") return { item };
   }
   return undefined;
 }
+
+function recommendation(
+  store: unknown,
+  confirmedTracks: ReadonlyMap<string, boolean>,
+  release: CheckRelease,
+): HTMLElement | "pending" | undefined {
+  const state = read(invoke(store, "getState"), "queue");
+  if (read(state, "isInfinite") !== false || read(state, "autoplay") !== true)
+    return;
+  const entries = read(state, "automixItems");
+  if (!Array.isArray(entries)) return;
+  for (const entry of entries) {
+    const candidate = queueTrack(entry);
+    if (
+      candidate === undefined ||
+      (confirmedTracks.get(candidate.id) ?? candidate.allowed) !== true
+    )
+      continue;
+    const status = release(candidate.id);
+    if (status === "pending") return status;
+    if (status !== "allowed") continue;
+    const rows = document.querySelectorAll(
+      "ytmusic-player-queue#queue #automix-contents > ytmusic-player-queue-item",
+    );
+    for (const row of rows) {
+      if (track(read(row, "data"))?.id !== candidate.id) continue;
+      return row.querySelector<HTMLElement>("#play-button") ?? undefined;
+    }
+    return;
+  }
+  return;
+}
+
 type SelectionGuard = (
   request: Pending,
   store: unknown,
@@ -167,7 +206,7 @@ export function createQueue(
   stillActive: ActivePlayer,
   confirmedTracks: ReadonlyMap<string, boolean>,
   preserveSelection: SelectionGuard,
-  yearBlocked: (videoId: string) => boolean,
+  release: CheckRelease,
 ) {
   let pending: Pending | undefined;
   let completed:
@@ -202,6 +241,11 @@ export function createQueue(
       return;
     }
     const store = read(owner, "store");
+    const autoplay =
+      request.step === 1
+        ? recommendation(store, confirmedTracks, release)
+        : undefined;
+    if (autoplay === "pending") return;
     const token = id(read(owner, "continuation"));
 
     const finished = completedTokens(list, origin);
@@ -224,6 +268,21 @@ export function createQueue(
       stopPending();
       return;
     }
+    if (autoplay !== undefined) {
+      stopPending();
+      if (autoplay.isConnected && stillActive(owner, request.player))
+        autoplay.click();
+      return;
+    }
+    waitForContinuation(request, origin, token);
+  }
+
+  function waitForContinuation(
+    request: Pending,
+    origin: Selection,
+    token: string | undefined,
+  ) {
+    const { queue: owner, list } = request;
     const native =
       request.step === 1 ? read(owner, "pendingFetchItemsRequest") : undefined;
     if (typeof read(native, "then") !== "function") {
@@ -233,10 +292,10 @@ export function createQueue(
     const refill = (request.refill ??= {
       tokens: new Set(),
       request: undefined,
-      timeout: setTimeout(() => {
-        if (pending === request) stopPending();
-      }, queueTimeout),
     });
+    refill.timeout ??= setTimeout(() => {
+      if (pending === request) stopPending();
+    }, queueTimeout);
     if (refill.request === native) return;
     refill.request = native;
     if (token !== undefined) refill.tokens.add(token);
@@ -298,19 +357,26 @@ export function createQueue(
       );
     }
 
-    const item = nextTrack(
+    const selection = nextTrack(
       request,
       rows,
       rejected,
       repeat,
       confirmedTracks,
-      yearBlocked,
+      release,
     );
-    if (item !== undefined) {
+    if (selection === "pending") {
+      if (request.refill !== undefined) {
+        clearTimeout(request.refill.timeout);
+        delete request.refill.timeout;
+      }
+      return;
+    }
+    if (selection !== undefined) {
       const select = read(owner, "selectQueueItem");
       stopPending();
       if (typeof select === "function" && stillActive(owner, request.player))
-        Reflect.apply(select, owner, [item]);
+        Reflect.apply(select, owner, [selection.item]);
       return;
     }
     if (!repeat) finishQueueBoundary(request, rows);
