@@ -9,16 +9,16 @@ import {
 
 const desktop = "www.youtube.com";
 
-function positionVideo(s: Session, height = 529) {
+function positionVideo(s: Session, height = 529, playerHeight = 529) {
   const { media, player } = s;
   const rect = {
     left: 0,
-    top: Math.floor((529 - height) / 2),
+    top: Math.floor((playerHeight - height) / 2),
     width: 941,
     height,
   };
   Object.assign(player, { getVideoContentRect: () => rect });
-  Object.defineProperty(player, "clientHeight", { value: 529 });
+  Object.defineProperty(player, "clientHeight", { value: playerHeight });
   Object.assign(media.style, {
     top: "-" + String(height) + "px",
     height: String(height) + "px",
@@ -345,6 +345,34 @@ for (const paused of [true, false]) {
   }
 }
 
+for (const paused of [true, false]) {
+  void test(
+    "return to a fractional content rect on the first video, paused=" +
+      String(paused),
+    () =>
+      exercise(desktop, true, async (s) => {
+        const c = watchPage(s);
+        const rect = positionVideo(s, 471, 471);
+        Object.assign(rect, { top: 0.25, height: 470.5 });
+        s.f.navigate(watch);
+        await s.f.settle();
+        s.native.mode = paused ? 2 : 1;
+        s.clock.paused = paused;
+        s.click();
+        s.tick();
+        s.check(false);
+        s.formats.fmt = "399";
+        s.clock.videoWidth = 1920;
+        s.signal("loadeddata");
+        await s.f.settle();
+        assert.equal(s.media.style.top, "0.25px");
+        c.assertUsable();
+        assert.equal(s.clock.paused, paused);
+        s.check(false);
+      }),
+  );
+}
+
 for (const event of ["loadeddata", "playing", "resize"]) {
   void test(
     event + " restores offscreen video when metadata arrives last",
@@ -467,6 +495,9 @@ for (const [label, exclude] of [
   ["outside target", { top: 529 }],
   ["different width", { width: 500 }],
   ["different height", { height: 600 }],
+  ["fractional height outside the pixel", { height: 528.49 }],
+  ["fractional bottom outside the player", { height: 528.75, top: 1 }],
+  ["string height", { height: "529" }],
 ] as const) {
   void test("leaves video geometry intact for " + label, () =>
     exercise(desktop, false, async (s) => {
@@ -530,3 +561,116 @@ void test("one pointer entry restores the panel after the player leaves preview 
     c.assertUsable();
     s.check();
   }));
+
+for (const event of [
+  "mousemove",
+  "pointerover",
+  "playing",
+  "loadeddata",
+  "resize",
+  "pause",
+]) {
+  void test(
+    event + " follows the original player into its watch container",
+    () =>
+      exercise(desktop, true, async (s) => {
+        const c = watchPage(s);
+        let inline = true;
+        Object.assign(s.player, { isInline: () => inline });
+        s.f.navigate(watch);
+        await s.f.settle();
+        const host = s.f.document.createElement("div");
+        c.host.replaceWith(host);
+        host.append(s.player);
+        s.player.classList.add(
+          event === "mousemove" ? "ytp-autohide" : "ytp-hide-controls",
+        );
+        await s.f.settle();
+        inline = false;
+        s.f.signal(c.host, event);
+        await s.f.settle();
+        assert.equal(
+          s.f.window.getComputedStyle(c.bar)[
+            event === "mousemove" ? "opacity" : "display"
+          ],
+          event === "mousemove" ? "0" : "none",
+        );
+        s.signal(event);
+        await s.f.settle();
+        c.assertUsable();
+        s.check();
+      }),
+  );
+}
+
+void test("watch visibility follows the host when the entire subtree moves", () =>
+  exercise(desktop, true, async (s) => {
+    const c = watchPage(s);
+    s.f.navigate(watch);
+    await s.f.settle();
+    const page = s.f.document.createElement("ytd-watch-flexy");
+    page.hidden = true;
+    c.page.replaceWith(page);
+    page.append(c.host);
+    s.player.classList.add("ytp-hide-controls");
+    await s.f.settle();
+    assert.ok(s.player.classList.contains("ytp-hide-controls"));
+    page.hidden = false;
+    await s.f.settle();
+    c.assertUsable();
+    s.check();
+  }));
+
+for (const state of [1, 2, -1]) {
+  void test(
+    "one movement from the timeline wakes native controls in state " +
+      String(state),
+    () =>
+      exercise(desktop, true, async (s) => {
+        const c = watchPage(s);
+        s.native.mode = state;
+        s.clock.paused = state !== 1;
+        if (state === -1)
+          s.player.classList.add("paused-mode", "unstarted-mode");
+        s.f.navigate(watch);
+        await s.f.settle();
+        s.player.classList.add("ytp-autohide");
+        await s.f.settle();
+        assert.deepEqual(c.calls, []);
+        s.signal("mousemove");
+        await s.f.settle();
+        c.assertUsable();
+        assert.deepEqual(c.calls, ["wake"]);
+        s.player.classList.add("ytp-autohide");
+        await s.f.settle();
+        assert.equal(s.f.window.getComputedStyle(c.bar).opacity, "0");
+        s.check();
+      }),
+  );
+}
+
+for (const reason of [
+  "native wake",
+  "outside",
+  "ad",
+  "left watch",
+  "preview",
+]) {
+  void test("no extra mouse wake for " + reason, () =>
+    exercise(desktop, true, async (s) => {
+      const c = watchPage(s);
+      s.f.navigate(watch);
+      await s.f.settle();
+      s.player.classList.add("ytp-autohide");
+      if (reason === "preview")
+        Object.assign(s.player, { isInline: () => true });
+      if (reason === "ad") s.native.ad = 1;
+      s.f.signal(reason === "outside" ? c.host : s.media, "mousemove");
+      if (reason === "native wake") s.player.classList.remove("ytp-autohide");
+      if (reason === "left watch") s.f.navigate("/");
+      await s.f.settle();
+      assert.deepEqual(c.calls, []);
+      s.check();
+    }),
+  );
+}

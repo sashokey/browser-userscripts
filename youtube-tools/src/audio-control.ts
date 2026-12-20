@@ -3,6 +3,7 @@ import { enabled, flip, listen } from "./state.ts";
 import { message } from "./language.ts";
 import { createAudioSwitch, isWatchPlayback } from "./audio-switch.ts";
 import {
+  requestControls,
   restoreVideoPosition,
   restoreWatchBar,
   returnToPlayer,
@@ -114,9 +115,31 @@ export function audioControl(): void {
     let button: HTMLButtonElement | undefined;
     let gear: Element | null = null;
     let desktopPlayer: HTMLElement | null = null;
+    let desktopHost: HTMLElement | null = null;
+    let desktopPage: Element | null = null;
     let desktopVideo: HTMLVideoElement | null = null;
     let playerEvents: AbortController | undefined;
-    function recover(event?: Event): void {
+    let wakeFrame: number | undefined;
+    function moved(event: Event): void {
+      const player = desktopPlayer;
+      if (
+        wakeFrame !== undefined ||
+        player === null ||
+        !player.classList.contains("ytp-autohide") ||
+        !(event.target instanceof Node) ||
+        !player.contains(event.target)
+      )
+        return;
+      wakeFrame = window.requestAnimationFrame(() => {
+        wakeFrame = undefined;
+        if (
+          desktopPlayer === player &&
+          player.classList.contains("ytp-autohide")
+        )
+          recover(undefined, true);
+      });
+    }
+    function recover(event?: Event, wake = false): void {
       const player = desktopPlayer;
       if (player === null) return;
       const video = desktopVideo;
@@ -132,23 +155,27 @@ export function audioControl(): void {
       const hidden = player.classList.contains("ytp-hide-controls");
       const displaced =
         video?.style.top.startsWith("-") === true && video.videoWidth > 0;
-      if (!hidden && !displaced) return;
+      if (!hidden && !displaced && !wake) return;
       if (
         !player.isConnected ||
         player.matches(
-          ".unstarted-mode,.ytp-player-minimized,.ad-interrupting",
+          ".unstarted-mode:not(.paused-mode),.ytp-player-minimized,.ad-interrupting",
         ) ||
         player.closest("ytd-watch-flexy:not([hidden])") === null ||
-        !isWatchPlayback(player)
+        !isWatchPlayback(player, video)
       )
         return;
       if (hidden) restoreWatchBar(player);
+      else if (wake) requestControls(player, "wakeUpControls");
       if (displaced && player.contains(video))
         restoreVideoPosition(player, video);
     }
     const observer = new MutationObserver(() => {
       if (
         gear?.isConnected === true &&
+        (desktopPlayer === null ||
+          (desktopPlayer.parentElement === desktopHost &&
+            desktopPlayer.closest("ytd-watch-flexy") === desktopPage)) &&
         (desktopVideo === null ||
           desktopPlayer?.contains(desktopVideo) === true) &&
         button?.isConnected === true &&
@@ -159,11 +186,39 @@ export function audioControl(): void {
       }
       sync();
     });
+    function listenForControls(host: HTMLElement | null): void {
+      if (host === null) return;
+      playerEvents = new AbortController();
+      const options = {
+        capture: true,
+        passive: true,
+        signal: playerEvents.signal,
+      };
+      options.signal.addEventListener(
+        "abort",
+        () => {
+          if (wakeFrame !== undefined) window.cancelAnimationFrame(wakeFrame);
+          wakeFrame = undefined;
+        },
+        { once: true },
+      );
+      host.addEventListener("mousemove", moved, options);
+      for (const type of [
+        "playing",
+        "pause",
+        "pointerover",
+        "loadeddata",
+        "resize",
+      ])
+        host.addEventListener(type, recover, options);
+    }
     function sync(): void {
       observer.disconnect();
       playerEvents?.abort();
       gear = null;
       desktopPlayer = null;
+      desktopHost = null;
+      desktopPage = null;
       desktopVideo = null;
       if (
         location.pathname !== "/watch" ||
@@ -191,9 +246,9 @@ export function audioControl(): void {
           childList: true,
           attributeFilter: ["class"],
         });
-        const page = player.closest("ytd-watch-flexy");
-        if (page !== null)
-          observer.observe(page, {
+        desktopPage = player.closest("ytd-watch-flexy");
+        if (desktopPage !== null)
+          observer.observe(desktopPage, {
             childList: true,
             attributeFilter: ["hidden"],
           });
@@ -204,19 +259,8 @@ export function audioControl(): void {
           if (video.parentElement !== null && video.parentElement !== player)
             observer.observe(video.parentElement, { childList: true });
         }
-        playerEvents = new AbortController();
-        for (const type of [
-          "playing",
-          "pause",
-          "pointerover",
-          "loadeddata",
-          "resize",
-        ])
-          player.parentElement?.addEventListener(type, recover, {
-            capture: true,
-            passive: true,
-            signal: playerEvents.signal,
-          });
+        desktopHost = player.parentElement;
+        listenForControls(desktopHost);
         recover();
       }
     }

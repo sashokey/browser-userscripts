@@ -1,9 +1,10 @@
 import { mobile, read } from "./dom.ts";
+import { record } from "./audio-transport.ts";
 import { message } from "./language.ts";
 import { enabled, listen } from "./state.ts";
 import {
   keepControlsAvailable,
-  restorePausedFrame,
+  restorePausedSource,
   watchPlayerChanges,
 } from "./audio-output.ts";
 
@@ -66,9 +67,21 @@ function beforePlayback(state: number, video: HTMLVideoElement) {
   return;
 }
 
-function sourceState(player: HTMLElement, video: HTMLVideoElement) {
+function playbackState(player: HTMLElement, video: HTMLVideoElement | null) {
   const state = call(player, "getPlayerState");
+  if (
+    state === -1 &&
+    video?.paused === true &&
+    (video.readyState >= 2 || video.seeking) &&
+    player.classList.contains("paused-mode")
+  )
+    return 2;
+  return state;
+}
+
+function sourceState(player: HTMLElement, video: HTMLVideoElement) {
   if (video.ended || video.error !== null) return;
+  const state = playbackState(player, video);
   if (state === -1 || state === 5) return beforePlayback(state, video);
   if (state !== 1 && state !== 2 && state !== 3) return;
   if (video.readyState === 0 && Number.isNaN(video.duration)) return "pending";
@@ -110,11 +123,14 @@ function watchId() {
   return id;
 }
 
-export function isWatchPlayback(player: HTMLElement): boolean {
+export function isWatchPlayback(
+  player: HTMLElement,
+  video: HTMLVideoElement | null,
+): boolean {
   const id = watchId();
   if (id === undefined) return false;
   try {
-    const state = call(player, "getPlayerState");
+    const state = playbackState(player, video);
     return (
       (state === 1 || state === 2 || state === 3) &&
       call(player, "isInline") === false &&
@@ -147,6 +163,73 @@ function activeRecording() {
   } catch {
     return undefined;
   }
+}
+
+function resumeAt(response: Record<string, unknown>, startSeconds: number) {
+  const config = read(response, "playerConfig");
+  const start = read(config, "playbackStartConfig");
+  if (!record(config) || !record(start)) return response;
+  const playbackStartConfig: Record<string, unknown> = {
+    ...start,
+    startSeconds,
+  };
+  delete playbackStartConfig["startPosition"];
+  return {
+    ...response,
+    playerConfig: { ...config, playbackStartConfig },
+  };
+}
+
+function loadCurrentStream(
+  player: HTMLElement,
+  video: HTMLVideoElement,
+  id: string,
+  audioOnly: boolean,
+): boolean {
+  if (mobile || call(player, "isInline") !== false) return false;
+  const response = call(player, "getPlayerResponse");
+  const paused = video.paused;
+  if (
+    !record(response) ||
+    read(response, "videoDetails", "videoId") !== id ||
+    read(response, "playabilityStatus", "status") !== "OK" ||
+    !record(read(response, "streamingData")) ||
+    call(player, "getPresentingPlayerType") !== 1 ||
+    typeof read(player, "loadVideoByPlayerVars") !== "function" ||
+    (paused && typeof read(player, "pauseVideo") !== "function")
+  )
+    return false;
+  const next = call(player, "getWatchNextResponse");
+  const start = video.currentTime;
+  call(
+    player,
+    "loadVideoByPlayerVars",
+    {
+      video_id: id,
+      audio_only: audioOnly,
+      start,
+      raw_player_response: resumeAt(response, start),
+      raw_watch_next_response: next,
+    },
+    true,
+  );
+  if (paused) call(player, "pauseVideo");
+  return true;
+}
+
+function needsPausedSource(
+  player: HTMLElement,
+  video: HTMLVideoElement,
+  audioOnly: boolean,
+): boolean {
+  if (!video.paused) return false;
+  if (!audioOnly) return video.videoWidth === 0;
+  return (
+    mobile &&
+    video.videoWidth > 0 &&
+    call(player, "isInline") === false &&
+    call(player, "getPresentingPlayerType") === 1
+  );
 }
 
 export function createAudioSwitch() {
@@ -265,28 +348,39 @@ export function createAudioSwitch() {
       for (const type of mediaEvents) video.removeEventListener(type, advance);
       video.removeEventListener("abort", cancel);
       video.removeEventListener("emptied", cancel);
-      const needsFrame =
-        current.mode === "audio" && video.paused && video.videoWidth === 0;
-      const settle = () => {
-        window.clearTimeout(timer);
-        timer = window.setTimeout(cancel, controlsDeadlineMs);
-      };
-      if (video.paused && !needsFrame) settle();
-      else {
-        timer = window.setTimeout(cancel, loadDeadlineMs);
-        for (const type of ["loadeddata", "playing"])
-          video.addEventListener(type, settle, { signal, once: true });
-      }
+      let needsSource: boolean;
       try {
         recent.set(video, {
           id,
           audioOnly,
           until: performance.now() + loadDeadlineMs,
         });
+        if (
+          current.mode !== "cued" &&
+          loadCurrentStream(player, video, id, audioOnly)
+        ) {
+          cancel();
+          return;
+        }
+        needsSource = needsPausedSource(player, video, audioOnly);
+        const settle = () => {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(cancel, controlsDeadlineMs);
+        };
+        if (video.paused && !needsSource) settle();
+        else {
+          timer = window.setTimeout(cancel, loadDeadlineMs);
+          for (const type of ["loadeddata", "playing"])
+            video.addEventListener(type, settle, { signal, once: true });
+        }
         call(
           player,
           "updateVideoData",
-          { video_id: id, audio_only: audioOnly },
+          {
+            video_id: id,
+            audio_only: audioOnly,
+            ...(needsSource && audioOnly ? { start: video.currentTime } : {}),
+          },
           true,
         );
       } catch {
@@ -306,12 +400,13 @@ export function createAudioSwitch() {
           signal,
           () => currentRecording() !== undefined,
         );
-      if (needsFrame)
-        restorePausedFrame(
+      if (needsSource)
+        restorePausedSource(
           player,
           video,
           signal,
-          () => currentRecording()?.mode === "video",
+          audioOnly,
+          () => currentRecording()?.mode === desired,
         );
     }
 

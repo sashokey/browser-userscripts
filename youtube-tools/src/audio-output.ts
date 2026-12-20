@@ -48,7 +48,7 @@ export function watchPlayerChanges(
   return stop;
 }
 
-function requestControls(
+export function requestControls(
   player: HTMLElement,
   method: "showControls" | "wakeUpControls",
 ) {
@@ -94,13 +94,17 @@ export function restoreVideoPosition(
     if (typeof format !== "string" || !/^[1-9]\d*$/.test(format)) return;
     const rect: unknown = Reflect.apply(contentRect, player, []);
     const top = read(rect, "top");
+    const nativeHeight = read(rect, "height");
+    const nativeWidth = read(rect, "width");
     if (
       typeof top === "number" &&
       Number.isFinite(top) &&
       top >= 0 &&
-      top + height <= player.clientHeight &&
-      read(rect, "height") === height &&
-      read(rect, "width") === video.offsetWidth
+      typeof nativeHeight === "number" &&
+      typeof nativeWidth === "number" &&
+      Math.round(nativeHeight) === height &&
+      Math.round(nativeWidth) === video.offsetWidth &&
+      Math.round(top + nativeHeight) <= player.clientHeight
     )
       video.style.top = String(top) + "px";
   } catch {
@@ -183,17 +187,18 @@ function preservePause(video: HTMLVideoElement): void {
   if (!video.paused) video.pause();
 }
 
-export function restorePausedFrame(
+export function restorePausedSource(
   player: HTMLElement,
   video: HTMLVideoElement,
   signal: AbortSignal,
+  audioOnly: boolean,
   ready: () => boolean,
 ): void {
   if (signal.aborted) return;
   const stop = watchPlayerChanges(player, signal, restore);
   video.addEventListener("play", stop, { signal, once: true });
   function restore(): void {
-    if (!video.paused || video.videoWidth !== 0) {
+    if (!video.paused || (video.videoWidth === 0) === audioOnly) {
       stop();
       return;
     }

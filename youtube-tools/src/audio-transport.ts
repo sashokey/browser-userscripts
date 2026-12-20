@@ -4,7 +4,7 @@ const objectConstructorSource = Function.prototype.toString.call(Object);
 const maxAudioPreloads = 256;
 const accessorValue = Symbol();
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
