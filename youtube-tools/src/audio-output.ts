@@ -71,11 +71,14 @@ function revealControls(player: HTMLElement, bar: HTMLElement): void {
     requestControls(player, "wakeUpControls");
 }
 
-export function restoreWatchBar(player: HTMLElement): void {
-  const bar = player.querySelector(".ytp-chrome-bottom");
-  if (!(bar instanceof HTMLElement)) return;
+export function restoreWatchBar(
+  player: HTMLElement,
+  bar: HTMLElement | null,
+): void {
+  if (bar === null) return;
   player.classList.remove("ytp-hide-controls");
   revealControls(player, bar);
+  if (bar.style.display === "none") bar.style.removeProperty("display");
 }
 
 export function restoreVideoPosition(
@@ -183,7 +186,7 @@ export function keepControlsAvailable(
   restore();
 }
 
-function preservePause(video: HTMLVideoElement): void {
+export function preservePause(video: HTMLVideoElement): void {
   if (!video.paused) video.pause();
 }
 

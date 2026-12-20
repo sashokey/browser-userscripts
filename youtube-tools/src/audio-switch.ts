@@ -4,6 +4,7 @@ import { message } from "./language.ts";
 import { enabled, listen } from "./state.ts";
 import {
   keepControlsAvailable,
+  preservePause,
   restorePausedSource,
   watchPlayerChanges,
 } from "./audio-output.ts";
@@ -13,7 +14,12 @@ const loadDeadlineMs = 60000;
 const controlsDeadlineMs = 2500;
 const endMarginSeconds = 0.5;
 const mobileSheet = "#bottom-sheet";
-type RecentChoice = { id: string; audioOnly: boolean; until: number };
+type RecentChoice = {
+  player: HTMLElement;
+  id: string;
+  audioOnly: boolean;
+  until: number;
+};
 
 function showPendingNotice(): () => void {
   const notice = document.createElement("div");
@@ -54,7 +60,18 @@ function playingRecording(player: HTMLElement, id: string): boolean {
   );
 }
 
-function beforePlayback(state: number, video: HTMLVideoElement) {
+function beforePlayback(
+  state: number,
+  video: HTMLVideoElement,
+  loadingSameRecording: boolean,
+) {
+  if (
+    state === -1 &&
+    loadingSameRecording &&
+    video.paused &&
+    video.readyState < 2
+  )
+    return "starting";
   if (video.currentTime !== 0) return;
   if (state === -1) return "starting";
   if (
@@ -79,10 +96,15 @@ function playbackState(player: HTMLElement, video: HTMLVideoElement | null) {
   return state;
 }
 
-function sourceState(player: HTMLElement, video: HTMLVideoElement) {
+function sourceState(
+  player: HTMLElement,
+  video: HTMLVideoElement,
+  loadingSameRecording: boolean,
+) {
   if (video.ended || video.error !== null) return;
   const state = playbackState(player, video);
-  if (state === -1 || state === 5) return beforePlayback(state, video);
+  if (state === -1 || state === 5)
+    return beforePlayback(state, video, loadingSameRecording);
   if (state !== 1 && state !== 2 && state !== 3) return;
   if (video.readyState === 0 && Number.isNaN(video.duration)) return "pending";
   if (
@@ -141,7 +163,10 @@ export function isWatchPlayback(
   }
 }
 
-function activeRecording() {
+function activeRecording(
+  recent: WeakMap<HTMLVideoElement, RecentChoice>,
+  audioOnly: boolean,
+) {
   const id = watchId();
   if (id === undefined) return;
   const players = document.querySelectorAll("#movie_player");
@@ -157,21 +182,42 @@ function activeRecording() {
   if (elements.length !== 1 || !(video instanceof HTMLVideoElement)) return;
   try {
     if (!playingRecording(player, id)) return;
-    const mode = sourceState(player, video);
+    const previous = recent.get(video);
+    const sameRecording =
+      previous?.player === player &&
+      previous.id === id &&
+      previous.until > performance.now();
+    const reversing = sameRecording && previous.audioOnly !== audioOnly;
+    const mode = sourceState(player, video, sameRecording);
     if (mode === undefined) return;
-    return { player, video, id, mode };
+    const inline = call(player, "isInline");
+    if (inline === true) return;
+    return { player, video, id, mode, reversing, standalone: inline === false };
   } catch {
     return undefined;
   }
 }
 
-function resumeAt(response: Record<string, unknown>, startSeconds: number) {
+type Recording = NonNullable<ReturnType<typeof activeRecording>>;
+type SwitchRequest = {
+  action: AbortController;
+  recording: Recording;
+  pausedAt?: number;
+};
+
+function resumeAt(
+  response: Record<string, unknown>,
+  startSeconds: number,
+  startPaused: boolean,
+) {
   const config = read(response, "playerConfig");
   const start = read(config, "playbackStartConfig");
-  if (!record(config) || !record(start)) return response;
+  if (!record(config) || (start !== undefined && !record(start)))
+    return response;
   const playbackStartConfig: Record<string, unknown> = {
     ...start,
     startSeconds,
+    startPaused,
   };
   delete playbackStartConfig["startPosition"];
   return {
@@ -180,15 +226,117 @@ function resumeAt(response: Record<string, unknown>, startSeconds: number) {
   };
 }
 
+function stillCurrent({ player, video, id }: Recording): boolean {
+  return (
+    watchId() === id &&
+    player.isConnected &&
+    player.querySelector("video.html5-main-video") === video &&
+    call(player, "isInline") === false &&
+    playingRecording(player, id)
+  );
+}
+
+function pauseLoadedStream(current: Recording): void {
+  const { player, video } = current;
+  if (!stillCurrent(current)) return;
+  try {
+    call(player, "pauseVideo");
+  } catch {
+    if (video.paused) return;
+  }
+  if (!video.paused && stillCurrent(current)) preservePause(video);
+}
+
+function keepsPauseIntent(event: Event, player: HTMLElement): boolean {
+  const key = event instanceof KeyboardEvent ? event.key : "";
+  if (["m", "arrowup", "arrowdown", "tab", "shift"].includes(key.toLowerCase()))
+    return true;
+  const target = event.target;
+  if (!(target instanceof Element) || !player.contains(target))
+    return event.type === "pointerdown";
+  if (
+    target.closest(
+      ".ytp-volume-panel,.ytp-volume-slider,.ytp-volume-icon,.ytp-mute-button",
+    ) !== null
+  )
+    return true;
+  return (
+    target.closest("button.ytt-audio-toggle") !== null &&
+    (event.type === "pointerdown" || key === "Enter" || key === " ")
+  );
+}
+
+function rememberPause(request: SwitchRequest, time: number): void {
+  if (request.pausedAt !== undefined) return;
+  request.pausedAt = time;
+  const { action, recording } = request;
+  const onInput = (event: Event) => {
+    if (!keepsPauseIntent(event, recording.player)) delete request.pausedAt;
+  };
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, onInput, {
+      capture: true,
+      passive: true,
+      signal: action.signal,
+    });
+  }
+}
+
+function interruptedPosition(
+  previous: SwitchRequest | undefined,
+  current: Recording,
+) {
+  if (
+    previous?.recording.player === current.player &&
+    previous.recording.video === current.video &&
+    previous.recording.id === current.id
+  )
+    return previous.pausedAt;
+  return;
+}
+
+function restorePausedPosition(request: SwitchRequest): void {
+  const { recording: current, pausedAt } = request;
+  if (pausedAt === undefined) return;
+  const { player, video } = current;
+  try {
+    if (video.ended || video.error !== null || !stillCurrent(current)) return;
+    if (!video.paused) pauseLoadedStream(current);
+    if (
+      pausedAt > 0 &&
+      video.currentTime < pausedAt &&
+      !video.seeking &&
+      stillCurrent(current) &&
+      read(call(player, "getProgressState"), "allowSeeking") === true
+    )
+      call(player, "seekTo", pausedAt, true);
+  } catch {
+    return;
+  }
+}
+
+function settlePausedLoad(request: SwitchRequest, start: number): void {
+  rememberPause(request, start);
+  const { recording, action } = request;
+  recording.video.addEventListener(
+    "loadeddata",
+    () => {
+      action.abort();
+      restorePausedPosition(request);
+    },
+    { once: true, signal: action.signal },
+  );
+}
+
 function loadCurrentStream(
-  player: HTMLElement,
-  video: HTMLVideoElement,
-  id: string,
+  current: Recording,
   audioOnly: boolean,
+  request: SwitchRequest,
 ): boolean {
-  if (mobile || call(player, "isInline") !== false) return false;
+  if (mobile || !current.standalone || current.mode === "cued") return false;
+  const { player, video, id } = current;
   const response = call(player, "getPlayerResponse");
-  const paused = video.paused;
+  const paused = request.pausedAt !== undefined || video.paused;
   if (
     !record(response) ||
     read(response, "videoDetails", "videoId") !== id ||
@@ -200,7 +348,7 @@ function loadCurrentStream(
   )
     return false;
   const next = call(player, "getWatchNextResponse");
-  const start = video.currentTime;
+  const start = request.pausedAt ?? video.currentTime;
   call(
     player,
     "loadVideoByPlayerVars",
@@ -208,47 +356,45 @@ function loadCurrentStream(
       video_id: id,
       audio_only: audioOnly,
       start,
-      raw_player_response: resumeAt(response, start),
+      raw_player_response: resumeAt(response, start, paused),
       raw_watch_next_response: next,
     },
     true,
   );
-  if (paused) call(player, "pauseVideo");
+  if (paused) {
+    pauseLoadedStream(current);
+    settlePausedLoad(request, start);
+  } else request.action.abort();
   return true;
 }
 
-function needsPausedSource(
-  player: HTMLElement,
-  video: HTMLVideoElement,
-  audioOnly: boolean,
-): boolean {
+function needsPausedSource(current: Recording, audioOnly: boolean): boolean {
+  const { player, video, standalone } = current;
   if (!video.paused) return false;
   if (!audioOnly) return video.videoWidth === 0;
   return (
     mobile &&
     video.videoWidth > 0 &&
-    call(player, "isInline") === false &&
+    standalone &&
     call(player, "getPresentingPlayerType") === 1
   );
 }
 
 export function createAudioSwitch() {
   const recent = new WeakMap<HTMLVideoElement, RecentChoice>();
-  let pending: AbortController | undefined;
+  let pending: SwitchRequest | undefined;
 
   return function switchCurrentRecording(): void {
-    pending?.abort();
-    const initial = activeRecording();
-    if (initial === undefined) return;
-    const { player, video, id } = initial;
+    const interrupted = pending;
+    interrupted?.action.abort();
     const audioOnly = enabled("audioOnly");
+    const initial = activeRecording(recent, audioOnly);
+    if (initial === undefined) return;
+    const { player, video, id, reversing } = initial;
     const desired = audioOnly ? "audio" : "video";
-    const previous = recent.get(video);
-    const reversing =
-      previous?.id === id &&
-      previous.until > performance.now() &&
-      previous.audioOnly !== audioOnly;
-    if (initial.mode === desired && !reversing) return;
+    const pausedAt = interruptedPosition(interrupted, initial);
+    if (initial.mode === desired && !reversing && pausedAt === undefined)
+      return;
 
     const url = location.href;
     const fromSheet = mobile && location.hash === mobileSheet;
@@ -256,12 +402,14 @@ export function createAudioSwitch() {
     let dismissed = false;
     const action = new AbortController();
     const { signal } = action;
-    pending = action;
+    const request: SwitchRequest = { action, recording: initial };
+    pending = request;
     const cancel = () => {
       action.abort();
     };
     const silent = () => audioOnly && (video.muted || video.volume === 0);
     const mediaEvents = ["timeupdate", "seeked", "pause", "playing"];
+    if (reversing) mediaEvents.push("loadeddata");
     const starting =
       initial.mode === "starting" ||
       (initial.mode === "pending" && video.currentTime === 0);
@@ -279,16 +427,31 @@ export function createAudioSwitch() {
       () => {
         stopWaitingForMedia();
         dismissNotice?.();
-        if (pending === action) pending = undefined;
+        if (pending === request) pending = undefined;
       },
       { once: true },
     );
-    listen("audioOnly", cancel, signal);
+    listen(
+      "audioOnly",
+      () => {
+        if (request.pausedAt === undefined) cancel();
+      },
+      signal,
+    );
+
+    function settleWhileSilent(): void {
+      restorePausedPosition(request);
+    }
 
     function waitForOutput(): void {
       stopWaitingForMedia();
       dismissNotice = showPendingNotice();
       for (const type of mediaEvents) video.removeEventListener(type, advance);
+      if (request.pausedAt !== undefined)
+        video.addEventListener("loadeddata", settleWhileSilent, {
+          signal,
+          once: true,
+        });
       video.addEventListener("volumechange", resumeWhenAudible, { signal });
     }
 
@@ -297,6 +460,7 @@ export function createAudioSwitch() {
       dismissNotice?.();
       dismissNotice = undefined;
       video.removeEventListener("volumechange", resumeWhenAudible);
+      video.removeEventListener("loadeddata", settleWhileSilent);
       const delay = starting || reversing ? loadDeadlineMs : switchDeadlineMs;
       deadline = performance.now() + delay;
       timer = window.setTimeout(cancel, delay);
@@ -314,7 +478,7 @@ export function createAudioSwitch() {
         enabled("audioOnly") !== audioOnly
       )
         return;
-      const current = activeRecording();
+      const current = activeRecording(recent, audioOnly);
       return current?.player === player &&
         current.id === id &&
         current.video === video
@@ -351,18 +515,13 @@ export function createAudioSwitch() {
       let needsSource: boolean;
       try {
         recent.set(video, {
+          player,
           id,
           audioOnly,
           until: performance.now() + loadDeadlineMs,
         });
-        if (
-          current.mode !== "cued" &&
-          loadCurrentStream(player, video, id, audioOnly)
-        ) {
-          cancel();
-          return;
-        }
-        needsSource = needsPausedSource(player, video, audioOnly);
+        if (loadCurrentStream(current, audioOnly, request)) return;
+        needsSource = needsPausedSource(current, audioOnly);
         const settle = () => {
           window.clearTimeout(timer);
           timer = window.setTimeout(cancel, controlsDeadlineMs);
@@ -439,6 +598,13 @@ export function createAudioSwitch() {
     );
     for (const type of ["pagehide", "state-navigateend"])
       window.addEventListener(type, cancel, { signal });
+    if (pausedAt !== undefined) {
+      if (!reversing) {
+        settlePausedLoad(request, pausedAt);
+        return;
+      }
+      rememberPause(request, pausedAt);
+    }
     if (silent()) waitForOutput();
     else resumeWhenAudible();
   };

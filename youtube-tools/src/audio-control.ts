@@ -108,6 +108,19 @@ function createButton(
   return button;
 }
 
+function needsBarRestore(
+  player: HTMLElement,
+  bar: HTMLElement | null,
+  wake: boolean,
+): boolean {
+  if (bar === null || !player.contains(bar)) return false;
+  return (
+    player.classList.contains("ytp-hide-controls") ||
+    (bar.style.display === "none" &&
+      (wake || !player.classList.contains("ytp-autohide")))
+  );
+}
+
 export function audioControl(): void {
   GM_addStyle(styles);
   const switchRecording = createAudioSwitch();
@@ -117,6 +130,7 @@ export function audioControl(): void {
     let desktopPlayer: HTMLElement | null = null;
     let desktopHost: HTMLElement | null = null;
     let desktopPage: Element | null = null;
+    let desktopBar: HTMLElement | null = null;
     let desktopVideo: HTMLVideoElement | null = null;
     let playerEvents: AbortController | undefined;
     let wakeFrame: number | undefined;
@@ -152,7 +166,7 @@ export function audioControl(): void {
         sync();
         return;
       }
-      const hidden = player.classList.contains("ytp-hide-controls");
+      const hidden = needsBarRestore(player, desktopBar, wake);
       const displaced =
         video?.style.top.startsWith("-") === true && video.videoWidth > 0;
       if (!hidden && !displaced && !wake) return;
@@ -165,7 +179,7 @@ export function audioControl(): void {
         !isWatchPlayback(player, video)
       )
         return;
-      if (hidden) restoreWatchBar(player);
+      if (hidden) restoreWatchBar(player, desktopBar);
       else if (wake) requestControls(player, "wakeUpControls");
       if (displaced && player.contains(video))
         restoreVideoPosition(player, video);
@@ -175,6 +189,7 @@ export function audioControl(): void {
         gear?.isConnected === true &&
         (desktopPlayer === null ||
           (desktopPlayer.parentElement === desktopHost &&
+            gear.closest(".ytp-chrome-bottom") === desktopBar &&
             desktopPlayer.closest("ytd-watch-flexy") === desktopPage)) &&
         (desktopVideo === null ||
           desktopPlayer?.contains(desktopVideo) === true) &&
@@ -219,6 +234,7 @@ export function audioControl(): void {
       desktopPlayer = null;
       desktopHost = null;
       desktopPage = null;
+      desktopBar = null;
       desktopVideo = null;
       if (
         location.pathname !== "/watch" ||
@@ -242,6 +258,12 @@ export function audioControl(): void {
         observer.observe(container, { childList: true, subtree: true });
       if (!mobile && gear !== null && player instanceof HTMLElement) {
         desktopPlayer = player;
+        desktopBar = gear.closest(".ytp-chrome-bottom");
+        if (desktopBar !== null)
+          observer.observe(desktopBar, {
+            childList: true,
+            attributeFilter: ["style"],
+          });
         observer.observe(player, {
           childList: true,
           attributeFilter: ["class"],
