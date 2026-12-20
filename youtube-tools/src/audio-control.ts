@@ -1,8 +1,12 @@
 import { activation, app, mobile, navigation, observeAppTree } from "./dom.ts";
 import { enabled, flip, listen } from "./state.ts";
 import { message } from "./language.ts";
-import { createAudioSwitch } from "./audio-switch.ts";
-import { returnToPlayer } from "./audio-output.ts";
+import { createAudioSwitch, isWatchPlayback } from "./audio-switch.ts";
+import {
+  restoreVideoPosition,
+  restoreWatchBar,
+  returnToPlayer,
+} from "./audio-output.ts";
 
 const styles = `
   .ytt-audio-notice{position:fixed;z-index:20001;inset-inline-start:24px;bottom:24px;box-sizing:border-box;max-inline-size:min(480px,calc(100% - 48px));padding:14px 16px;border-radius:12px;background:var(--yt-sys-color-baseline--inverted-background,var(--yt-spec-inverted-background,#212121));color:var(--yt-sys-color-baseline--text-primary-inverse,var(--yt-spec-text-primary-inverse,#fff));font:400 14px/20px Roboto,Arial,sans-serif;pointer-events:none;overflow-wrap:anywhere;box-shadow:0 2px 6px #0002}
@@ -109,18 +113,58 @@ export function audioControl(): void {
   app((root, signal) => {
     let button: HTMLButtonElement | undefined;
     let gear: Element | null = null;
+    let desktopPlayer: HTMLElement | null = null;
+    let desktopVideo: HTMLVideoElement | null = null;
+    let playerEvents: AbortController | undefined;
+    function recover(event?: Event): void {
+      const player = desktopPlayer;
+      if (player === null) return;
+      const video = desktopVideo;
+      if (
+        event?.target instanceof HTMLVideoElement &&
+        event.target !== video &&
+        event.target.matches(".html5-main-video") &&
+        player.contains(event.target)
+      ) {
+        sync();
+        return;
+      }
+      const hidden = player.classList.contains("ytp-hide-controls");
+      const displaced =
+        video?.style.top.startsWith("-") === true && video.videoWidth > 0;
+      if (!hidden && !displaced) return;
+      if (
+        !player.isConnected ||
+        player.matches(
+          ".unstarted-mode,.ytp-player-minimized,.ad-interrupting",
+        ) ||
+        player.closest("ytd-watch-flexy:not([hidden])") === null ||
+        !isWatchPlayback(player)
+      )
+        return;
+      if (hidden) restoreWatchBar(player);
+      if (displaced && player.contains(video))
+        restoreVideoPosition(player, video);
+    }
     const observer = new MutationObserver(() => {
       if (
         gear?.isConnected === true &&
+        (desktopVideo === null ||
+          desktopPlayer?.contains(desktopVideo) === true) &&
         button?.isConnected === true &&
         button.nextElementSibling === (mobile ? gear.parentElement : gear)
-      )
+      ) {
+        recover();
         return;
+      }
       sync();
     });
     function sync(): void {
       observer.disconnect();
+      playerEvents?.abort();
       gear = null;
+      desktopPlayer = null;
+      desktopVideo = null;
       if (
         location.pathname !== "/watch" ||
         signal.aborted ||
@@ -141,12 +185,47 @@ export function audioControl(): void {
       observeAppTree(observer, gear ?? container);
       if (gear === null && container !== null)
         observer.observe(container, { childList: true, subtree: true });
+      if (!mobile && gear !== null && player instanceof HTMLElement) {
+        desktopPlayer = player;
+        observer.observe(player, {
+          childList: true,
+          attributeFilter: ["class"],
+        });
+        const page = player.closest("ytd-watch-flexy");
+        if (page !== null)
+          observer.observe(page, {
+            childList: true,
+            attributeFilter: ["hidden"],
+          });
+        const video = player.querySelector("video.html5-main-video");
+        if (video instanceof HTMLVideoElement) {
+          desktopVideo = video;
+          observer.observe(video, { attributeFilter: ["style"] });
+          if (video.parentElement !== null && video.parentElement !== player)
+            observer.observe(video.parentElement, { childList: true });
+        }
+        playerEvents = new AbortController();
+        for (const type of [
+          "playing",
+          "pause",
+          "pointerover",
+          "loadeddata",
+          "resize",
+        ])
+          player.parentElement?.addEventListener(type, recover, {
+            capture: true,
+            passive: true,
+            signal: playerEvents.signal,
+          });
+        recover();
+      }
     }
     navigation(sync, signal);
     signal.addEventListener(
       "abort",
       () => {
         observer.disconnect();
+        playerEvents?.abort();
         button?.remove();
       },
       { once: true },

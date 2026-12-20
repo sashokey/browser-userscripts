@@ -71,6 +71,43 @@ function revealControls(player: HTMLElement, bar: HTMLElement): void {
     requestControls(player, "wakeUpControls");
 }
 
+export function restoreWatchBar(player: HTMLElement): void {
+  const bar = player.querySelector(".ytp-chrome-bottom");
+  if (!(bar instanceof HTMLElement)) return;
+  player.classList.remove("ytp-hide-controls");
+  revealControls(player, bar);
+}
+
+export function restoreVideoPosition(
+  player: HTMLElement,
+  video: HTMLVideoElement,
+): void {
+  if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0)
+    return;
+  const height = video.offsetHeight;
+  if (height <= 0 || video.offsetTop !== -height) return;
+  const stats = read(player, "getVideoStats");
+  const contentRect = read(player, "getVideoContentRect");
+  if (typeof stats !== "function" || typeof contentRect !== "function") return;
+  try {
+    const format = read(Reflect.apply(stats, player, []), "fmt");
+    if (typeof format !== "string" || !/^[1-9]\d*$/.test(format)) return;
+    const rect: unknown = Reflect.apply(contentRect, player, []);
+    const top = read(rect, "top");
+    if (
+      typeof top === "number" &&
+      Number.isFinite(top) &&
+      top >= 0 &&
+      top + height <= player.clientHeight &&
+      read(rect, "height") === height &&
+      read(rect, "width") === video.offsetWidth
+    )
+      video.style.top = String(top) + "px";
+  } catch {
+    return;
+  }
+}
+
 export function returnToPlayer(
   button: HTMLButtonElement,
   target: EventTarget | null,

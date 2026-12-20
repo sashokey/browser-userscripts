@@ -98,7 +98,7 @@ function sourceState(player: HTMLElement, video: HTMLVideoElement) {
   return format === "0" ? "audio" : "video";
 }
 
-function activeRecording() {
+function watchId() {
   if (
     location.pathname !== "/watch" ||
     document.pictureInPictureElement != null
@@ -107,6 +107,27 @@ function activeRecording() {
   const ids = new URLSearchParams(location.search).getAll("v");
   const [id] = ids;
   if (ids.length !== 1 || id === undefined || !/^[\w-]{11}$/.test(id)) return;
+  return id;
+}
+
+export function isWatchPlayback(player: HTMLElement): boolean {
+  const id = watchId();
+  if (id === undefined) return false;
+  try {
+    const state = call(player, "getPlayerState");
+    return (
+      (state === 1 || state === 2 || state === 3) &&
+      call(player, "isInline") === false &&
+      playingRecording(player, id)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function activeRecording() {
+  const id = watchId();
+  if (id === undefined) return;
   const players = document.querySelectorAll("#movie_player");
   const player = players[0];
   if (
