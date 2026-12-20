@@ -18,11 +18,13 @@ import {
   items,
   currentIndex,
   queueTrack,
+  queueEntryId,
   queueList,
   isDirectWatch,
 } from "./music-tracks.ts";
 import { playerHooks } from "./music-player.ts";
 import {
+  autoplayItems,
   createQueue,
   type Pending,
   skipDirection,
@@ -50,6 +52,37 @@ function targetIndex(
     );
   };
   return matchesTarget(rows[current]) ? current : rows.findIndex(matchesTarget);
+}
+
+type QueueTarget = {
+  owner: object;
+  rows: readonly unknown[];
+  next: number;
+  routeList: string | undefined;
+};
+
+function previousIndex(
+  song: Selection,
+  { owner, rows, next, routeList }: QueueTarget,
+): number | undefined {
+  const retained = rows.indexOf(song.item);
+  const row = rows[song.index];
+  const sameSong = queueTrack(row)?.id === song.id;
+  if (routeList === undefined || song.list === routeList) {
+    if (retained >= 0) return retained;
+    return sameSong ? song.index : -1;
+  }
+  if (song.list === undefined && retained >= 0) return retained;
+  if (
+    sameSong &&
+    next === rows.length - 1 &&
+    next === song.index + 1 &&
+    queueList(row) === queueList(song.item) &&
+    queueEntryId(row) === queueEntryId(song.item) &&
+    autoplayItems(read(owner, "store")) !== undefined
+  )
+    return song.index;
+  return undefined;
 }
 
 export function playbackSession(
@@ -256,39 +289,21 @@ export function playbackSession(
     );
   }
 
-  function restorePrevious({ target, routeList, rows }: PlaybackPlan) {
+  function restorePrevious(plan: PlaybackPlan) {
+    const { target, routeList } = plan;
     if (previous?.id === target && excluded(target)) {
       previous = prior !== undefined && !excluded(prior.id) ? prior : undefined;
       prior = undefined;
     }
     const list = routeList ?? previous?.list;
-    const retained = previous !== undefined ? rows.indexOf(previous.item) : -1;
-    if (
-      previous !== undefined &&
-      list !== undefined &&
-      previous.list !== list &&
-      (previous.list !== undefined || retained < 0)
-    ) {
+    const old =
+      previous === undefined ? undefined : previousIndex(previous, plan);
+    if (old === undefined) {
       previous = undefined;
       prior = undefined;
-    }
-    if (previous === undefined || previous.id === target) block(true);
-    const old =
-      previous === undefined
-        ? undefined
-        : retained >= 0
-          ? retained
-          : queueTrack(rows[previous.index])?.id === previous.id
-            ? previous.index
-            : -1;
-    if (
-      previous !== undefined &&
-      old !== undefined &&
-      old >= 0 &&
-      old !== previous.index
-    )
+    } else if (previous !== undefined && old >= 0 && old !== previous.index)
       previous = { ...previous, index: old };
-
+    if (previous === undefined || previous.id === target) block(true);
     return { old, list };
   }
   function skipClip(plan: PlaybackPlan): void {

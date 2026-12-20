@@ -99,6 +99,10 @@ export function queueTrack(item: unknown): Track | undefined {
   return track(queueRenderer(item));
 }
 
+export function queueEntryId(item: unknown): string | undefined {
+  return id(read(queueRenderer(item), "playlistSetVideoId"));
+}
+
 export function queueList(item: unknown): string | undefined {
   return id(
     read(

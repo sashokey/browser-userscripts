@@ -14,10 +14,15 @@ const header =
 const panel =
   "<ytmusic-player-queue id='queue'><div id='contents'></div><div id='automix-contents'></div></ytmusic-player-queue>";
 
-function item(videoId: string, musicVideoType = audio, playlistId = list) {
+function item(
+  videoId: string,
+  musicVideoType = audio,
+  playlistId: string | null = list,
+  playlistSetVideoId?: string,
+) {
   const watchEndpoint = {
     videoId,
-    playlistId,
+    ...(playlistId === null ? {} : { playlistId }),
     watchEndpointMusicSupportedConfigs: {
       watchEndpointMusicConfig: { musicVideoType },
     },
@@ -25,6 +30,7 @@ function item(videoId: string, musicVideoType = audio, playlistId = list) {
   return {
     playlistPanelVideoRenderer: {
       videoId,
+      playlistSetVideoId,
       navigationEndpoint: { watchEndpoint },
     },
   };
@@ -66,6 +72,7 @@ function playback() {
   const recommendations: Entry[] = [];
   const loads: string[] = [];
   const selected: string[] = [];
+  const positions: number[] = [];
   let index = 0;
   let autoplay = false;
   const playerApi = {
@@ -93,6 +100,7 @@ function playback() {
         },
       }),
       dispatch({ payload }: { payload: number }) {
+        positions.push(payload);
         index = payload;
       },
     },
@@ -120,6 +128,7 @@ function playback() {
     queue,
     loads,
     selected,
+    positions,
     recommendations,
     enableAutoplay() {
       autoplay = true;
@@ -396,6 +405,106 @@ void test("autoplay skips a recommendation that would replay the last song", () 
     app.next();
     await fixture.settle();
     assert.deepEqual(app.selected, [candidate]);
+  });
+});
+
+const mix = "RDAMPL-local";
+
+function autoplayQueue(source: Entry) {
+  const app = playback();
+  app.enableAutoplay();
+  app.rows.splice(0, app.rows.length, source);
+  const listId =
+    source.playlistPanelVideoRenderer.navigationEndpoint.watchEndpoint
+      .playlistId;
+  app.options.path =
+    "/watch?v=" + origin + (listId === undefined ? "" : "&list=" + listId);
+
+  function promote(fixture: Fixture, entry: Entry) {
+    const { videoId } = entry.playlistPanelVideoRenderer;
+    const position = app.recommendations.indexOf(entry);
+    assert.ok(position >= 0);
+    app.recommendations.splice(position, 1);
+    app.queue.store.dispatch({ payload: app.rows.push(entry) - 1 });
+    fixture.navigate("/watch?v=" + videoId + "&list=" + mix);
+    app.queue.playerApi.loadVideoByPlayerVars({ video_id: videoId });
+  }
+  return { ...app, promote };
+}
+
+for (const [scenario, source, kind] of [
+  [
+    "a playlist ending before a newer song",
+    item(origin, audio, "TL-local", "original"),
+    audio,
+  ],
+  ["a queued song without a playlist ID", item(origin, audio, null), audio],
+  [
+    "a playlist ending before a video",
+    item(origin, audio, "TL-local", "original"),
+    video,
+  ],
+] as const) {
+  void test(
+    "Next skips the first autoplay recommendation after " + scenario,
+    async () => {
+      const app = autoplayQueue(source);
+      const hidden = item(clip, kind, mix);
+      const next = item(candidate, audio, mix);
+      app.recommendations.push(hidden, next);
+      await withFixture(
+        {
+          ...app.options,
+          fetch: (url, init) => {
+            assert.ok(typeof url === "string" && url.includes("/player"));
+            assert.ok(typeof init?.body === "string");
+            const id = /"videoId":"([\w-]{11})"/u.exec(init.body)?.[1];
+            assert.ok(id !== undefined);
+            return Promise.resolve(
+              response(id, id === clip ? new Date().getFullYear() : 2023),
+            );
+          },
+        },
+        async (fixture) => {
+          await applyFilter(fixture);
+          await fixture.until(() => fixture.visible("#" + candidate));
+          assert.equal(fixture.visible("#" + clip), false);
+          app.start();
+          app.rows[0] = structuredClone(source);
+          app.queue.selectQueueItem = (entry) => {
+            app.promote(fixture, entry);
+          };
+          app.promote(fixture, hidden);
+          await fixture.settle();
+          assert.deepEqual(app.loads, [origin, candidate]);
+          assert.equal(
+            fixture.window.location.search,
+            "?v=" + candidate + "&list=" + mix,
+          );
+          assert.equal(
+            fixture.document.documentElement.hasAttribute(
+              "data-youtube-tools-blocked",
+            ),
+            false,
+          );
+          assert.deepEqual(app.positions, [1, 2]);
+        },
+      );
+    },
+  );
+}
+
+void test("a different occurrence of the same song cannot resume the old queue", () => {
+  const app = autoplayQueue(item(origin, audio, "TL-local", "original"));
+  const hidden = item(clip, video, mix);
+  app.recommendations.push(hidden, item(candidate, audio, mix));
+  return withFixture(app.options, async (fixture) => {
+    app.start();
+    app.rows[0] = item(origin, audio, "TL-local", "replacement");
+    app.promote(fixture, hidden);
+    await fixture.settle();
+    assert.deepEqual(app.selected, []);
+    assert.deepEqual(app.loads, [origin]);
   });
 });
 

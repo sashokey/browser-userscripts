@@ -172,17 +172,22 @@ function nextTrack(
   return undefined;
 }
 
+export function autoplayItems(store: unknown): readonly unknown[] | undefined {
+  const state = read(invoke(store, "getState"), "queue");
+  if (read(state, "isInfinite") !== false || read(state, "autoplay") !== true)
+    return;
+  const entries = read(state, "automixItems");
+  return Array.isArray(entries) ? entries : undefined;
+}
+
 function recommendation(
   store: unknown,
   main: readonly unknown[],
   confirmedTracks: ReadonlyMap<string, boolean>,
   release: CheckRelease,
 ): HTMLElement | "pending" | undefined {
-  const state = read(invoke(store, "getState"), "queue");
-  if (read(state, "isInfinite") !== false || read(state, "autoplay") !== true)
-    return;
-  const entries = read(state, "automixItems");
-  if (!Array.isArray(entries)) return;
+  const entries = autoplayItems(store);
+  if (entries === undefined) return;
   const duplicates = autoplayDuplicates(main, entries, confirmedTracks);
   for (const [index, entry] of entries.entries()) {
     const candidate = queueTrack(entry);
@@ -257,6 +262,12 @@ export function createQueue(
         ? recommendation(store, rows, confirmedTracks, release)
         : undefined;
     if (autoplay === "pending") return;
+    if (autoplay !== undefined) {
+      stopPending();
+      if (autoplay.isConnected && stillActive(owner, request.player))
+        autoplay.click();
+      return;
+    }
     const token = id(read(owner, "continuation"));
 
     const finished = completedTokens(list, origin);
@@ -277,12 +288,6 @@ export function createQueue(
       )
     ) {
       stopPending();
-      return;
-    }
-    if (autoplay !== undefined) {
-      stopPending();
-      if (autoplay.isConnected && stillActive(owner, request.player))
-        autoplay.click();
       return;
     }
     waitForContinuation(request, origin, token);
