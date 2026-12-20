@@ -9,23 +9,13 @@ import {
 } from "./dom.ts";
 import { message } from "./language.ts";
 import { enabled, flip, listen } from "./state.ts";
-import type { Setting } from "./state.ts";
+import { audioControl } from "./audio-control.ts";
 
 const popupSelector = "ytd-popup-container";
 const menuSelector =
   'ytd-multi-page-menu-renderer:is([menu-style="multi-page-menu-style-type-system"],:not([menu-style]))';
-const entries = [
-  {
-    key: "showWatched",
-    label: "watched",
-    path: "M12 4.5C6.5 4.5 2 8 2 12s4.5 7.5 10 7.5S22 16 22 12 17.5 4.5 12 4.5Zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z",
-  },
-  {
-    key: "audioOnly",
-    label: "audio",
-    path: "M3 9v6h4l5 4V5L7 9H3Zm11 0v6a3 3 0 1 0 0-6Zm0-4v2a5 5 0 0 1 0 10v2a7 7 0 0 0 0-14Z",
-  },
-] as const;
+const watchedIcon =
+  "M12 4.5C6.5 4.5 2 8 2 12s4.5 7.5 10 7.5S22 16 22 12 17.5 4.5 12 4.5Zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z";
 
 const rules = `
   .ytt-setting-group{--ytt-setting-accent:var(--yt-sys-color-baseline--call-to-action,var(--yt-spec-call-to-action,Highlight));display:block}
@@ -72,7 +62,8 @@ function desktopAnchor(menus: readonly Element[]): Element | undefined {
 
 export function settings(): void {
   GM_addStyle(rules);
-  const controls = new Map<Setting, HTMLButtonElement>();
+  audioControl();
+  let watchedButton: HTMLButtonElement | undefined;
   let mounted: Element | null = null;
 
   function mount(menus: readonly Element[] = [], scope?: Element): void {
@@ -81,7 +72,7 @@ export function settings(): void {
       if (mounted !== null) {
         mounted.remove();
         mounted = null;
-        controls.clear();
+        watchedButton = undefined;
       }
       return;
     }
@@ -96,33 +87,31 @@ export function settings(): void {
     const group = document.createElement("div");
     group.className = "ytt-setting-group";
     mounted = group;
-    for (const { key, label, path } of entries) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ytt-setting";
-      button.setAttribute("role", mobile ? "switch" : "menuitemcheckbox");
-      button.setAttribute("aria-checked", String(enabled(key)));
-      const text = document.createElement("span");
-      text.className = "ytt-setting-title";
-      text.textContent = message(label);
-      const knob = document.createElement("span");
-      knob.className = "ytt-setting-switch";
-      knob.setAttribute("aria-hidden", "true");
-      button.append(svg(path), text, knob);
-      activation(button, () => {
-        flip(key);
-      });
-      controls.set(key, button);
-      group.append(button);
-    }
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ytt-setting";
+    button.setAttribute("role", mobile ? "switch" : "menuitemcheckbox");
+    button.setAttribute("aria-checked", String(enabled("showWatched")));
+    const text = document.createElement("span");
+    text.className = "ytt-setting-title";
+    text.textContent = message("watched");
+    const knob = document.createElement("span");
+    knob.className = "ytt-setting-switch";
+    knob.setAttribute("aria-hidden", "true");
+    button.append(svg(watchedIcon), text, knob);
+    activation(button, () => {
+      if (watchedButton === button && button.isConnected) flip("showWatched");
+    });
+    watchedButton = button;
+    group.append(button);
     if (anchor !== undefined) anchor.after(group);
     else scope?.append(group);
   }
 
-  for (const { key } of entries)
-    listen(key, () =>
-      controls.get(key)?.setAttribute("aria-checked", String(enabled(key))),
-    );
+  listen("showWatched", () => {
+    watchedButton?.setAttribute("aria-checked", String(enabled("showWatched")));
+  });
   if (mobile) {
     app((root, signal) => {
       const render = () => {
@@ -156,7 +145,7 @@ export function settings(): void {
           observer.disconnect();
           mounted?.remove();
           mounted = null;
-          controls.clear();
+          watchedButton = undefined;
         },
         { once: true },
       );

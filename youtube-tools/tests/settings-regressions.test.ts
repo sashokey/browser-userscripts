@@ -162,7 +162,7 @@ void test("mobile preferences follow the visible settings pane past a retained h
     root.append(old, current);
   });
   assert.equal(old.querySelectorAll(".ytt-setting").length, 0);
-  assert.equal(current.querySelectorAll(".ytt-setting").length, 2);
+  assert.equal(current.querySelectorAll(".ytt-setting").length, 1);
 });
 
 void test("a native row getter failure leaves desktop settings and watched filtering active", () => {
@@ -183,7 +183,7 @@ void test("a native row getter failure leaves desktop settings and watched filte
     popup.append(menu);
     root.append(popup, browse);
   });
-  assert.equal(menu.querySelectorAll(".ytt-setting").length, 2);
+  assert.equal(menu.querySelectorAll(".ytt-setting").length, 1);
   assert.ok(browse.attributes.has("data-ytt-filter"));
 });
 

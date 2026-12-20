@@ -8,6 +8,7 @@ import {
   type Fixture,
   type Host,
 } from "./fixture-dom.ts";
+import { audioButton, playerMarkup, watch } from "./audio-fixture.ts";
 import { translations } from "./locales.ts";
 
 const keyboard =
@@ -47,26 +48,47 @@ for (const host of hosts) {
           const labels = controls(fixture).map((control) =>
             control.textContent.trim(),
           );
-          assert.ok(labels.includes(locale.watched), labels.join(", "));
-          assert.ok(labels.includes(locale.audio), labels.join(", "));
+          assert.deepEqual(labels, [locale.watched]);
         },
       ));
   }
 
+  for (const locale of translations) {
+    void test(
+      host +
+        " labels the player switch in " +
+        (locale.language === "" ? "the default language" : locale.language),
+      () =>
+        withFixture(
+          {
+            host,
+            html: html + playerMarkup(host),
+            path: watch,
+            language: locale.language,
+            prepare: identifyKeyboard,
+          },
+          (fixture) => {
+            const buttons = fixture.document.querySelectorAll(
+              "button[role=switch]",
+            );
+            assert.equal(buttons.length, 1);
+            assert.equal(buttons[0]?.getAttribute("aria-label"), locale.audio);
+            assert.equal(buttons[0].getAttribute("title"), locale.audio);
+          },
+        ),
+    );
+  }
   void test(`${host} distinguishes invalid, false and removed preferences`, () =>
     withFixture(
       {
         host,
-        html,
-        path,
+        html: html + playerMarkup(host),
+        path: watch,
         storage: preferences({ audioOnly: "true" }),
         prepare: identifyKeyboard,
       },
       (fixture) => {
-        const audio = controls(fixture).find((control) =>
-          control.textContent.includes("Audio only"),
-        );
-        assert.ok(audio !== undefined);
+        const audio = audioButton(fixture);
         assert.equal(audio.getAttribute("aria-checked"), "false");
         assert.equal(fixture.storage.values.get("audioOnly"), "true");
         for (const [value, expected] of [
@@ -89,17 +111,14 @@ for (const host of hosts) {
       const watched = controls(fixture).find((control) =>
         control.textContent.includes("Watched videos"),
       );
-      const audio = controls(fixture).find((control) =>
-        control.textContent.includes("Audio only"),
-      );
-      assert.ok(watched !== undefined && audio !== undefined);
+      assert.ok(watched !== undefined);
       watched.click();
       assert.equal(
         watched.getAttribute("aria-checked"),
         "true",
         "Watched preference toggles on click",
       );
-      assert.equal(audio.getAttribute("aria-checked"), "false");
+      assert.equal(storage.values.has("audioOnly"), false);
     });
     await withFixture(options, (fixture) => {
       assert.equal(storage.values.get("showWatched"), true);
@@ -108,7 +127,7 @@ for (const host of hosts) {
         controls(fixture).map((control) =>
           control.getAttribute("aria-checked"),
         ),
-        ["true", "true"],
+        ["true"],
       );
     });
   });
@@ -128,7 +147,7 @@ void test("desktop installs settings only after the keyboard shortcut row is uni
         fixture.element("tp-yt-iron-dropdown"),
         "iron-overlay-opened",
       );
-      await fixture.until(() => controls(fixture).length === 2);
+      await fixture.until(() => controls(fixture).length === 1);
       fixture.element("ytd-multi-page-menu-renderer").replaceChildren();
       await fixture.settle();
       assert.equal(controls(fixture).length, 0);
