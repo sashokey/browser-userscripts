@@ -12,6 +12,77 @@ function collectionCard(href: string): string {
   </yt-lockup-view-model>`;
 }
 
+function desktopGrid(cards: string[]) {
+  const slots = cards.map(
+    (card, index) =>
+      `<ytd-rich-item-renderer id="slot-${String(index)}">${card}<div class="ytt-feedback"></div></ytd-rich-item-renderer>`,
+  );
+  return `<ytd-app><ytd-browse page-subtype="home"><ytd-rich-grid-renderer>
+    <div id="contents">${slots.join("")}</div>
+  </ytd-rich-grid-renderer></ytd-browse></ytd-app>`;
+}
+
+for (const link of [mix, "/playlist?list=RDfixture0001"]) {
+  void test("desktop Home removes the entire direct Mix slot for " + link, () =>
+    withFixture(
+      {
+        host: "www.youtube.com",
+        html: desktopGrid([
+          collectionCard(playlist),
+          collectionCard(link),
+          `<yt-lockup-view-model><a href="${link}"><yt-thumbnail-view-model></yt-thumbnail-view-model></a></yt-lockup-view-model>`,
+        ]),
+      },
+      (f) => {
+        assert.equal(f.visible("#slot-1 yt-lockup-view-model"), false);
+        assert.equal(
+          f.visible("#slot-1"),
+          false,
+          "A hidden Mix must not occupy a grid cell",
+        );
+        assert.ok(f.visible("#slot-0"));
+        assert.ok(f.visible("#slot-2"));
+      },
+    ),
+  );
+}
+
+void test("desktop Home releases a recycled slot and restores it for a playlist", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      html: desktopGrid([collectionCard(playlist)]),
+    },
+    async (f) => {
+      const link = f.element("#slot-0 a");
+      assert.ok(f.visible("#slot-0"));
+      link.setAttribute("href", "/watch?v=fixture0001&list=RDfixture0001");
+      await f.settle();
+      assert.equal(f.visible("#slot-0"), false);
+      link.setAttribute("href", playlist);
+      await f.settle();
+      assert.ok(f.visible("#slot-0"));
+      assert.ok(f.visible("#slot-0 yt-lockup-view-model"));
+    },
+  ));
+
+void test("desktop Home hides a direct radio slot and keeps unrelated containers", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      html: desktopGrid([
+        "<ytd-radio-renderer></ytd-radio-renderer>",
+        `<section>${collectionCard(mix)}<span>More videos</span></section>`,
+        `<div id="content">${collectionCard(mix)}</div>`,
+      ]),
+    },
+    (f) => {
+      assert.equal(f.visible("#slot-0"), false);
+      assert.ok(f.visible("#slot-1 span"));
+      assert.equal(f.visible("#slot-2"), false);
+    },
+  ));
+
 for (const host of hosts) {
   const app = appTag(host);
   const mobile = host === "m.youtube.com";
