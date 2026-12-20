@@ -95,7 +95,7 @@ void test("typecheck follows overloads, nested types and updated package signatu
     code,
     api.replace("Box<string>", "Box<boolean>"),
   );
-  assert.equal(update.status, 1, update.output);
+  assert.equal(update.status, 2, update.output);
   assert.match(
     update.output,
     /TS2322: Type 'boolean' is not assignable to type 'string'/,
