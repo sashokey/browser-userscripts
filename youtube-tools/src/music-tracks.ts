@@ -83,7 +83,7 @@ export function track(data: unknown): Track | undefined {
   return { id: videoId, allowed: savedTrack(data) || undefined };
 }
 
-function queueRenderer(item: unknown): unknown {
+export function queueRenderer(item: unknown): unknown {
   return (
     read(item, "playlistPanelVideoRenderer") ??
     read(

@@ -1,5 +1,5 @@
 import { read } from "./dom.ts";
-import { radioDuplicates } from "./music-duplicates.ts";
+import { previousIndex, queueTarget } from "./music-selection.ts";
 import {
   decidePlayback,
   type PlaybackMethod,
@@ -14,17 +14,11 @@ import {
   object,
   playerTrack,
   watchId,
-  watchList,
-  items,
-  currentIndex,
   queueTrack,
-  queueEntryId,
-  queueList,
   isDirectWatch,
 } from "./music-tracks.ts";
 import { playerHooks } from "./music-player.ts";
 import {
-  autoplayItems,
   createQueue,
   type Pending,
   skipDirection,
@@ -33,57 +27,6 @@ import {
 } from "./music-queue.ts";
 import { deferredPlayback, type Load } from "./music-load.ts";
 import type { ReleaseStatus } from "./music-release.ts";
-
-function targetIndex(
-  rows: readonly unknown[],
-  current: number,
-  target: string,
-  requestList: string | undefined,
-): number {
-  const matchesTarget = (row: unknown) => {
-    if (queueTrack(row)?.id !== target) return false;
-    const list = queueList(row);
-    return (
-      requestList === undefined ||
-      requestList === list ||
-      (list === undefined &&
-        watchId() === target &&
-        watchList() === requestList)
-    );
-  };
-  return matchesTarget(rows[current]) ? current : rows.findIndex(matchesTarget);
-}
-
-type QueueTarget = {
-  owner: object;
-  rows: readonly unknown[];
-  next: number;
-  routeList: string | undefined;
-};
-
-function previousIndex(
-  song: Selection,
-  { owner, rows, next, routeList }: QueueTarget,
-): number | undefined {
-  const retained = rows.indexOf(song.item);
-  const row = rows[song.index];
-  const sameSong = queueTrack(row)?.id === song.id;
-  if (routeList === undefined || song.list === routeList) {
-    if (retained >= 0) return retained;
-    return sameSong ? song.index : -1;
-  }
-  if (song.list === undefined && retained >= 0) return retained;
-  if (
-    sameSong &&
-    next === rows.length - 1 &&
-    next === song.index + 1 &&
-    queueList(row) === queueList(song.item) &&
-    queueEntryId(row) === queueEntryId(song.item) &&
-    autoplayItems(read(owner, "store")) !== undefined
-  )
-    return song.index;
-  return undefined;
-}
 
 export function playbackSession(
   currentApp: () => Element | null,
@@ -165,23 +108,19 @@ export function playbackSession(
     verified?: boolean,
     load?: Load,
   ) {
-    const rows = items(owner);
-    const current = currentIndex(owner);
-    const selected = queueTrack(rows[current]);
     const requestList = load?.list;
-    const next = targetIndex(rows, current, target, requestList);
+    const position = queueTarget(
+      owner,
+      target,
+      requestList,
+      previous,
+      confirmedTracks,
+    );
+    const { rows, current, next, routeList, duplicate, manual } = position;
+    const selected = queueTrack(rows[current]);
     const result = queueTrack(rows[next]);
-    const routeList = requestList ?? queueList(rows[next]) ?? watchList();
     const confirmed = verified ?? playerTrack(player, target);
     const known = confirmed ?? confirmedTracks.get(target);
-    const duplicate =
-      previous !== undefined &&
-      previous.list === routeList &&
-      previous.item !== rows[next] &&
-      next >= 0 &&
-      radioDuplicates(owner, rows, confirmedTracks, previous.index)?.has(
-        next,
-      ) === true;
     const year =
       duplicate || (known ?? result?.allowed) === false
         ? "blocked"
@@ -198,7 +137,8 @@ export function playbackSession(
             list: routeList,
             previous,
             confirmed: year === "blocked" ? false : known,
-            direct: requestList === undefined && isDirectWatch(target),
+            direct:
+              !manual && requestList === undefined && isDirectWatch(target),
             canReplay: load?.replay !== undefined,
           });
     return {
@@ -209,11 +149,8 @@ export function playbackSession(
       load,
       verified,
       confirmed,
-      rows,
-      current,
+      ...position,
       selected,
-      next,
-      routeList,
       requestList,
       year,
       action,
@@ -238,16 +175,18 @@ export function playbackSession(
         return;
       case "defer":
         if (load?.replay !== undefined)
-          deferLoad(
+          deferLoad({
             owner,
             player,
             target,
-            load.list,
-            load.replay,
-            plan.year === "pending"
-              ? () => release(target) === "pending"
-              : undefined,
-          );
+            manual: plan.manual,
+            requestedList: load.list,
+            replay: load.replay,
+            waitingForRelease:
+              plan.year === "pending"
+                ? () => release(target) === "pending"
+                : undefined,
+          });
         stopPending();
         if (
           previous === undefined ||
@@ -332,6 +271,7 @@ export function playbackSession(
       player,
       id: target,
       index: next,
+      manual: plan.manual,
       ...(selected !== undefined ? { previous: selected.id } : {}),
       ...(previous !== undefined ? { origin: previous } : {}),
       ...(list !== undefined ? { list } : {}),

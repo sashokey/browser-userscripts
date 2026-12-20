@@ -2,7 +2,8 @@ import { read } from "./dom.ts";
 import {
   autoplayDuplicates,
   infiniteQueue,
-  radioDuplicates,
+  isRecommendation,
+  queueDuplicates,
 } from "./music-duplicates.ts";
 import { allowsQueueTrack, type Selection } from "./music-playback.ts";
 import type { ReleaseStatus } from "./music-release.ts";
@@ -16,6 +17,7 @@ import {
   isDirectWatch,
   items,
   queueList,
+  queueRenderer,
   queueTimeout,
   queueTrack,
   track,
@@ -32,6 +34,7 @@ export type Pending = {
   player: object;
   id: string;
   index: number;
+  manual: boolean;
   previous?: string;
   origin?: Selection;
   list?: string;
@@ -43,13 +46,16 @@ export type Pending = {
 };
 
 function matchesListlessStart(request: Pending): boolean {
+  if (!isDirectWatch(request.id)) return false;
+  if (request.manual) {
+    const current = currentIndex(request.queue);
+    return (
+      current === request.index &&
+      queueTrack(items(request.queue)[current])?.id === request.id
+    );
+  }
   const list = request.list;
-  if (
-    list === undefined ||
-    watchId() !== request.id ||
-    watchList() !== undefined
-  )
-    return false;
+  if (list === undefined) return false;
   const from = new URL(request.initialUrl);
   const fromList = from.searchParams.get("list");
   return (
@@ -61,6 +67,8 @@ function matchesListlessStart(request: Pending): boolean {
 }
 
 export function matchesWatch(request: Pending): boolean {
+  if (request.manual && isDirectWatch(request.id))
+    return matchesListlessStart(request);
   const video = watchId();
   const list = currentList();
   return (
@@ -123,7 +131,7 @@ function locateRejected(request: Pending, rows: unknown[]) {
   return rejected;
 }
 type CheckRelease = (videoId: string) => ReleaseStatus;
-type NextTrack = { item: unknown } | "pending" | undefined;
+type NextTrack = number | "pending" | undefined;
 
 function nextTrack(
   request: Pending,
@@ -134,7 +142,9 @@ function nextTrack(
   release: CheckRelease,
 ): NextTrack {
   const routeList = watchList();
-  const duplicates = radioDuplicates(
+  const returning =
+    request.step === -1 && isRecommendation(request.queue, rows[rejected]);
+  const duplicates = queueDuplicates(
     request.queue,
     rows,
     confirmedTracks,
@@ -150,7 +160,8 @@ function nextTrack(
     if (
       candidate === undefined ||
       duplicates?.has(index) === true ||
-      (request.list !== undefined &&
+      (!returning &&
+        request.list !== undefined &&
         candidateList !== undefined &&
         request.list !== candidateList) ||
       !(
@@ -167,12 +178,42 @@ function nextTrack(
 
     const status = release(candidate.id);
     if (status === "pending") return "pending";
-    if (status === "allowed") return { item };
+    if (status === "allowed") return index;
   }
   return undefined;
 }
 
-export function autoplayItems(store: unknown): readonly unknown[] | undefined {
+export function queueIndexSetter(store: unknown) {
+  const dispatch = read(store, "dispatch");
+  if (typeof dispatch !== "function") return;
+  return (index: number) => {
+    Reflect.apply(dispatch, store, [{ type: "SET_INDEX", payload: index }]);
+  };
+}
+
+function endpointIndex(item: unknown) {
+  return read(
+    queueRenderer(item),
+    "navigationEndpoint",
+    "watchEndpoint",
+    "index",
+  );
+}
+
+function selectTrack(owner: object, rows: readonly unknown[], index: number) {
+  const item = rows[index];
+  const endpoint = endpointIndex(item);
+  if (
+    typeof endpoint === "number" &&
+    rows.findIndex((row) => endpointIndex(row) === endpoint) !== index
+  ) {
+    queueIndexSetter(read(owner, "store"))?.(index);
+    return;
+  }
+  invoke(owner, "selectQueueItem", item);
+}
+
+function autoplayItems(store: unknown): readonly unknown[] | undefined {
   const state = read(invoke(store, "getState"), "queue");
   if (read(state, "isInfinite") !== false || read(state, "autoplay") !== true)
     return;
@@ -344,7 +385,9 @@ export function createQueue(
     const listlessStart = matchesListlessStart(request);
     if (
       !listlessStart &&
-      (request.list === undefined || location.href !== request.initialUrl) &&
+      (request.manual ||
+        request.list === undefined ||
+        location.href !== request.initialUrl) &&
       isDirectWatch(request.id)
     ) {
       stopDirectClip(request.player);
@@ -389,10 +432,9 @@ export function createQueue(
       return;
     }
     if (selection !== undefined) {
-      const select = read(owner, "selectQueueItem");
       stopPending();
-      if (typeof select === "function" && stillActive(owner, request.player))
-        Reflect.apply(select, owner, [selection.item]);
+      if (stillActive(owner, request.player))
+        selectTrack(owner, rows, selection);
       return;
     }
     if (!repeat) finishQueueBoundary(request, rows);
@@ -424,6 +466,7 @@ export function createQueue(
   }
 
   function navigate() {
+    if (pending?.manual === true && isDirectWatch(pending.id)) return;
     if (
       pending !== undefined &&
       !matchesWatch(pending) &&

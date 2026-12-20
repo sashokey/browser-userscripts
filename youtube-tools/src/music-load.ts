@@ -14,6 +14,15 @@ import {
   watchList,
 } from "./music-tracks.ts";
 export type Load = { list: string | undefined; replay?: () => void };
+type DeferredLoad = {
+  owner: object;
+  player: object;
+  target: string;
+  manual: boolean;
+  requestedList: string | undefined;
+  replay: () => void;
+  waitingForRelease: (() => boolean) | undefined;
+};
 
 export function deferredPlayback(
   stillActive: ActivePlayer,
@@ -27,23 +36,25 @@ export function deferredPlayback(
     current?.cancel();
   }
 
-  function deferLoad(
-    owner: object,
-    player: object,
-    target: string,
-    requestedList: string | undefined,
-    replay: () => void,
-    waitingForRelease?: () => boolean,
-  ): void {
+  function deferLoad({
+    owner,
+    player,
+    target,
+    manual,
+    requestedList,
+    replay,
+    waitingForRelease,
+  }: DeferredLoad): void {
     const list = requestedList ?? currentList();
     const initialUrl = location.href;
     let pausedPrevious = false;
+    let selecting = manual;
+    let queueExpired = false;
     let committedList: string | undefined;
-    const retry = () => {
-      resume(false);
-    };
     function pauseDisplacedSong(): void {
       if (
+        (manual &&
+          queueTrack(items(owner)[currentIndex(owner)])?.id === target) ||
         pausedPrevious ||
         requestedList !== undefined ||
         watchList() !== undefined ||
@@ -60,10 +71,7 @@ export function deferredPlayback(
       restorePlayback();
     }
 
-    function readyToReplay(
-      routeList: string | undefined,
-      expired: boolean,
-    ): boolean {
+    function readyToReplay(routeList: string | undefined): boolean {
       const row = items(owner)[currentIndex(owner)];
       const track = queueTrack(row);
       const rowList = queueList(row);
@@ -76,14 +84,14 @@ export function deferredPlayback(
           (rowList === undefined &&
             routeList === expectedList &&
             list === expectedList)) &&
-        (expired ||
+        (queueExpired ||
           track.allowed !== undefined ||
           confirmedTracks.has(target) ||
           playerTrack(player, target) !== undefined)
       );
     }
-    function resume(expired: boolean): void {
-      if (deferredLoad?.retry !== retry) return;
+    function retry(): void {
+      if (selecting || deferredLoad?.retry !== retry) return;
       const routeList = watchList();
       const onTarget =
         watchId() === target &&
@@ -114,19 +122,18 @@ export function deferredPlayback(
           pauseDisplacedSong();
         }
 
-        if (
-          readyToReplay(routeList, expired) &&
-          waitingForRelease?.() !== true
-        ) {
+        if (readyToReplay(routeList)) {
+          if (waitingForRelease?.() === true) return;
           stopDeferredLoad();
           replay();
           return;
         }
       }
-      if (expired) discard();
+      if (queueExpired) discard();
     }
     const timeout = setTimeout(() => {
-      resume(true);
+      queueExpired = true;
+      retry();
     }, queueTimeout);
     const unsubscribe = invoke(read(owner, "store"), "subscribe", () => {
       queueMicrotask(retry);
@@ -144,7 +151,12 @@ export function deferredPlayback(
         }
       },
     };
-    pauseDisplacedSong();
+    if (selecting) {
+      queueMicrotask(() => {
+        selecting = false;
+        retry();
+      });
+    } else pauseDisplacedSong();
   }
 
   return {

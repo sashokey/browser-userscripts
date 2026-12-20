@@ -1,6 +1,10 @@
 import { read } from "./dom.ts";
 import { playbackMethods, type PlaybackMethod } from "./music-playback.ts";
-import { type Pending, hasPendingFetch } from "./music-queue.ts";
+import {
+  type Pending,
+  hasPendingFetch,
+  queueIndexSetter,
+} from "./music-queue.ts";
 import type { Load } from "./music-load.ts";
 import {
   type ActivePlayer,
@@ -98,10 +102,10 @@ export function playerHooks({
       song !== undefined &&
       read(invoke(player, "getVideoData"), "video_id") !== song;
     if (fetchAt === undefined && current === origin && !recover) return true;
-    const dispatch = read(store, "dispatch");
+    const select = queueIndexSetter(store);
     const guards = patched.get(player);
     if (
-      typeof dispatch !== "function" ||
+      select === undefined ||
       guards?.has("loadVideoByPlayerVars") !== true ||
       playbackMethods.some((name) => {
         const method = read(player, name);
@@ -111,9 +115,6 @@ export function playerHooks({
       })
     )
       return false;
-    const select = (index: number) => {
-      Reflect.apply(dispatch, store, [{ type: "SET_INDEX", payload: index }]);
-    };
     preservingPlayer = player;
     try {
       try {
