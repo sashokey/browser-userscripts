@@ -2,12 +2,14 @@ import { activation, app, mobile, navigation, observeAppTree } from "./dom.ts";
 import { enabled, flip, listen } from "./state.ts";
 import { message } from "./language.ts";
 import { createAudioSwitch } from "./audio-switch.ts";
+import { returnToPlayer } from "./audio-output.ts";
 
 const styles = `
   .ytt-audio-notice{position:fixed;z-index:20001;inset-inline-start:24px;bottom:24px;box-sizing:border-box;max-inline-size:min(480px,calc(100% - 48px));padding:14px 16px;border-radius:12px;background:var(--yt-sys-color-baseline--inverted-background,var(--yt-spec-inverted-background,#212121));color:var(--yt-sys-color-baseline--text-primary-inverse,var(--yt-spec-text-primary-inverse,#fff));font:400 14px/20px Roboto,Arial,sans-serif;pointer-events:none;overflow-wrap:anywhere;box-shadow:0 2px 6px #0002}
   .ytt-audio-notice-mobile{inset-inline:12px;top:calc(8px + env(safe-area-inset-top,0px));bottom:auto;margin-inline:auto;inline-size:fit-content;max-inline-size:min(440px,calc(100% - 24px));padding:10px 16px;text-align:center}
   button.ytt-audio-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;width:48px;height:40px;padding:0;border:0;border-radius:20px;background:transparent;color:#fff;cursor:pointer;vertical-align:middle;touch-action:manipulation}
   .player-controls-top button.ytt-audio-toggle:hover{background-color:rgba(255,255,255,.14)}
+  #movie_player[data-ytt-show-controls]:not(.ad-showing) .ytp-chrome-bottom{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}
   button.ytt-audio-toggle:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
   button.ytt-audio-toggle[aria-checked=true]::after{content:"";position:absolute;bottom:3px;left:calc(50% - 9px);width:18px;height:3px;border-radius:2px;background:#ff0033}
   button.ytt-audio-toggle svg{width:24px;height:24px;pointer-events:none;filter:drop-shadow(0 1px 2px #0006)}
@@ -78,12 +80,25 @@ function createButton(
   };
   reflect();
   listen("audioOnly", reflect, signal);
+  let switchedOn: string | undefined;
+  if (!mobile)
+    button.addEventListener(
+      "mouseleave",
+      (event) => {
+        const switchedHere = switchedOn === location.href;
+        switchedOn = undefined;
+        if (switchedHere) returnToPlayer(button, event.relatedTarget);
+      },
+      { signal },
+    );
   activation(button, () => {
     if (signal.aborted || !button.isConnected || location.pathname !== "/watch")
       return;
     const before = enabled("audioOnly");
     flip("audioOnly");
-    if (enabled("audioOnly") !== before) switchRecording();
+    if (enabled("audioOnly") === before) return;
+    switchedOn = location.href;
+    switchRecording();
   });
   return button;
 }
