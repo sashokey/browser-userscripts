@@ -101,6 +101,28 @@ for (const artifact of artifacts) {
     }, { session });
   });
 
+  void test(`${artifact}: a late initial pageshow does not schedule another scan`, t => withListing(artifact, async dom => {
+    await dom.afterLayout();
+    const request = t.mock.method(dom.window, 'requestAnimationFrame');
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pageshow', { persisted: false }));
+    assert.equal(request.mock.callCount(), 0, 'Initial pageshow must not rescan the listing');
+  }));
+
+  void test(`${artifact}: a cached pageshow restores filters and observes subsequent rating changes`, () => withListing(artifact, async dom => {
+    await input(dom, 'Оценка от', '4.9');
+    await visibleCards(dom, ['card104']);
+    const rating = await dom.find('#card101 svg + span').element();
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide', { persisted: true }));
+    assert.equal(dom.find('[data-ozr]').count(), 0);
+    rating.textContent = '5';
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pageshow', { persisted: true }));
+    await visibleCards(dom, ['card101', 'card104']);
+    assert.equal(dom.find('[data-ozr]').count(), 2);
+    assert.equal(await dom.control('spinbutton', 'Оценка от').value(), '4.9');
+    rating.textContent = '4.7';
+    await visibleCards(dom, ['card104']);
+  }));
+
   void test(`${artifact}: reads only added grid cards and tracks their later changes`, () => withListing(artifact, async dom => {
     await input(dom, 'Оценка от', '4.9');
     const { document } = dom.window;
