@@ -15,13 +15,13 @@ function saveDelivery(value: boolean) {
     return;
   }
 }
-function isFresh() {
+function isFresh(listing: HTMLElement) {
   const url = new URL(location.href);
   if (/^\/(?:product|cart|my)(?:\/|$)/.test(url.pathname)) return false;
   return (
     url.searchParams.get('miniapp') === 'supermarket' ||
     url.pathname === '/category/supermarket-25000/' ||
-    document.querySelector(SEARCH + ' ' + FRESH_FLAG) !== null
+    listing.querySelector(':scope ' + SEARCH + ' ' + FRESH_FLAG) !== null
   );
 }
 
@@ -63,10 +63,10 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
     return true;
   }
 
-  function mountDelivery() {
+  function mountDelivery(listing: HTMLElement | null) {
     const anchors = new Map<HTMLElement, boolean>();
-    if (isFresh()) {
-      for (const widget of document.querySelectorAll<HTMLElement>(FILTERS)) {
+    if (listing !== null && isFresh(listing)) {
+      for (const widget of listing.querySelectorAll<HTMLElement>(FILTERS)) {
         const range = widget.querySelector(PRICE);
         if (range !== null && validPrice(range) && !priceReady(widget, range)) continue;
         const panel = [...panels.values()].find(
@@ -330,15 +330,15 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
     return panel.root;
   }
 
-  function readFilter() {
+  function readFilter(listing: HTMLElement | null) {
     const { lo, hi, min, max } = limits(values);
     const rated = panels.size > 0 && (lo > 0 || hi < 5);
     const reviewed = panels.size > 0 && (min > 0 || max < Infinity);
-    const delivery = freshOnly && isFresh() && deliveryPanels.size > 0;
+    const delivery = freshOnly && deliveryPanels.size > 0 && listing !== null && isFresh(listing);
 
     return { lo, hi, min, max, rated, reviewed, delivery };
   }
-  function syncPanels() {
+  function syncPanels(listing: HTMLElement | null) {
     for (const [root, panel] of panels) {
       if (
         !root.isConnected ||
@@ -351,7 +351,7 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
       }
     }
 
-    mountDelivery();
+    mountDelivery(listing);
   }
   function clear() {
     clearTimeout(timer);
