@@ -55,10 +55,19 @@ function canRestoreFocus(panels: ReadonlyMap<HTMLElement, Panel>) {
   return owner !== undefined && !currentPanel(owner);
 }
 
+function selectionOf(input: HTMLInputElement) {
+  const { selectionStart, selectionEnd, selectionDirection } = input;
+  return { selectionStart, selectionEnd, selectionDirection };
+}
+
+function restoreSelection(input: HTMLInputElement, selection: ReturnType<typeof selectionOf>) {
+  input.setSelectionRange(selection.selectionStart, selection.selectionEnd, selection.selectionDirection ?? undefined);
+}
+
 interface PanelFocus {
   kind: RangeKind;
   index: number;
-  selection: Pick<HTMLInputElement, 'selectionStart' | 'selectionEnd'>;
+  selection: ReturnType<typeof selectionOf>;
 }
 
 export function createControls(apply: () => void, schedule: (node: ParentNode) => void) {
@@ -313,18 +322,19 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
       anchor.after(root);
       if (saved?.kind === kind && focus === saved && canRestoreFocus(panels)) {
         const input = inputs[saved.index];
-        input?.setSelectionRange(saved.selection.selectionStart, saved.selection.selectionEnd);
-        input?.focus({ preventScroll: true });
+        if (input !== undefined) {
+          restoreSelection(input, saved.selection);
+          input.focus({ preventScroll: true });
+        }
       }
       scheduleDraft(panel);
     } else if (panel.root.previousElementSibling !== anchor) {
       const focused = panel.inputs.find((input) => input === document.activeElement);
-      const start = focused?.selectionStart ?? null,
-        end = focused?.selectionEnd ?? null;
+      const selection = focused === undefined ? undefined : selectionOf(focused);
       anchor.after(panel.root);
-      if (focused !== undefined) {
+      if (focused !== undefined && selection !== undefined) {
         focused.focus({ preventScroll: true });
-        focused.setSelectionRange(start, end);
+        restoreSelection(focused, selection);
       }
     }
     [...range.querySelectorAll<HTMLInputElement>('input[type="text"]')].forEach((input, i) => {
@@ -357,10 +367,8 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
       }
     }
 
-    if (focus?.selection instanceof HTMLInputElement && !focus.selection.isConnected) {
-      const { selectionStart, selectionEnd } = focus.selection;
-      focus.selection = { selectionStart, selectionEnd };
-    }
+    if (focus?.selection instanceof HTMLInputElement && !focus.selection.isConnected)
+      focus.selection = selectionOf(focus.selection);
     mountDelivery(listing);
   }
   function clear() {

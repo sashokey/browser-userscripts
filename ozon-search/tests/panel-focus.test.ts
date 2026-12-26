@@ -30,6 +30,44 @@ function expectSelection(dom: Fixture, input: HTMLInputElement, start: number, e
 }
 
 for (const artifact of artifacts) {
+  for (const direction of ['backward', 'forward', 'none'] as const) {
+    for (const change of ['move', 'replace', 'delayed replacement']) {
+      void test(`${artifact}: keeps ${direction} selection during panel ${change}`, () =>
+        withDom(artifact, listing(), route, async (dom, code) => {
+          dom.run(code);
+          const field = dom.control('spinbutton', 'Отзывы от');
+          await field.fill('1234');
+          await field.press('Enter');
+          const original = await field.input();
+          const panel = original.closest('[data-ozr]');
+          const anchor = panel?.previousElementSibling;
+          assert.ok(panel !== null && anchor != null);
+          original.focus();
+          original.setSelectionRange(1, 3, direction);
+          expectSelection(dom, original, 1, 3);
+          assert.equal(original.selectionDirection, direction);
+          if (change === 'move') panel.before(dom.window.document.createElement('div'));
+          else if (change === 'replace') panel.remove();
+          else {
+            const widget = await dom.find('[data-widget="filtersDesktop"]').element();
+            const block = (await dom.find('[filter-key="currency_price"]').element()).parentElement;
+            assert.ok(block !== null);
+            block.remove();
+            await dom.afterLayout();
+            assert.equal(field.count(), 0);
+            original.setSelectionRange(0, 4, direction === 'forward' ? 'backward' : 'forward');
+            widget.prepend(block);
+          }
+          await dom.afterLayout();
+          const current = await field.input();
+          assert.equal(current === original, change === 'move');
+          if (change === 'move') assert.equal(anchor.nextElementSibling, panel);
+          expectSelection(dom, current, 1, 3);
+          assert.equal(current.selectionDirection, direction);
+        }));
+    }
+  }
+
   for (const move of ['none', 'reorder', 'transfer']) {
     void test(`${artifact}: keeps selection set during panel insertion, ${move}`, () =>
       withDom(artifact, listing(), route, async (dom, code) => {
