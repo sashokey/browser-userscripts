@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { artifacts, withDom, type Artifact, type Fixture } from './dom.ts';
-import { initialProducts, listing, priceFilter, product } from './fixtures/listing.ts';
+import { initialProducts, listing, priceFilter, product, trackButtonReads } from './fixtures/listing.ts';
 
 interface ListingOptions {
   products?: string;
@@ -130,24 +130,21 @@ for (const artifact of artifacts) {
     const grid = document.createElement('main');
     grid.dataset['widget'] = 'tileGridDesktop';
     grid.innerHTML = product('card106', '4.1', '250') + product('card107', '5', '20');
-    const reads = new Set<string>();
-    const getStyle = dom.window.getComputedStyle.bind(dom.window);
-    dom.window.getComputedStyle = (node: Element, pseudo?: string | null) => {
-      const card = node.closest('.tile-root');
-      if (card !== null && node.matches('button')) reads.add(card.id);
-      return getStyle(node, pseudo);
-    };
+    const reads = trackButtonReads(dom);
     root.append(grid);
     await visibleCards(dom, ['card104', 'card107']);
-    assert.deepEqual([...reads].sort(), ['card106', 'card107']);
+    await dom.afterLayout();
+    assert.deepEqual(reads(), ['card106', 'card107']);
     const rating = await dom.find('#card106 svg + span').element();
     rating.textContent = '5.0';
     await visibleCards(dom, ['card104', 'card106', 'card107']);
-    reads.clear();
+    await dom.afterLayout();
+    assert.deepEqual(reads(), ['card106']);
     grid.remove();
     await dom.find('#card104 svg + span').evaluate(span => { span.textContent = '4.5'; });
     await visibleCards(dom, []);
-    assert.deepEqual([...reads], ['card104']);
+    await dom.afterLayout();
+    assert.deepEqual(reads(), ['card104']);
     assert.equal(dom.control('status').visible(), true);
     root.append(grid);
     await dom.find('[data-ozr-empty][hidden]').waitFor();
