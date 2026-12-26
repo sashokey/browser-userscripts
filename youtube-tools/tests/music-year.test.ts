@@ -195,6 +195,265 @@ void test("Music reads the release year on an album page without a network reque
     },
   ));
 
+function albumHeader(value: string) {
+  return `<ytmusic-responsive-header-renderer>
+    <div class="subtitle"><span>Album</span><span> • </span><span class="year">${value}</span></div>
+  </ytmusic-responsive-header-renderer>`;
+}
+
+for (const missing of ["year text", "album marker", "header"] as const) {
+  void test(`Music restores tracks when the ${missing} arrives after a failed lookup`, async () => {
+    const published = String(current - 2);
+    const marker = missing === "album marker" ? "" : "is-album-detail-page";
+    const title =
+      missing === "header"
+        ? ""
+        : albumHeader(missing === "year text" ? " " : published);
+    let attempts = 0;
+    await withFixture(
+      {
+        host: "music.youtube.com",
+        html: `<ytmusic-app>${header}<ytmusic-browse-response>
+          <div id="heading">${title}</div>
+          <${row} id="track" ${marker}>Track</${row}>
+        </ytmusic-browse-response></ytmusic-app>`,
+        prepare(fixture) {
+          Reflect.set(fixture.window, "ytcfg", { get: () => "1.0.0" });
+          Object.assign(fixture.element("#track"), { data: song(older) });
+        },
+        fetch() {
+          attempts++;
+          return Promise.resolve(new Response(null, { status: 503 }));
+        },
+      },
+      async (fixture) => {
+        setYear(fixture, current - 1);
+        await fixture.until(() => attempts === 2);
+        await fixture.settle();
+        assert.equal(fixture.visible("#track"), false);
+        if (missing === "year text") {
+          const text = fixture.element(".year").firstChild;
+          assert.ok(text instanceof fixture.window.Text);
+          text.data = published;
+        } else if (missing === "album marker") {
+          fixture.element("#track").setAttribute("is-album-detail-page", "");
+        } else {
+          fixture.element("#heading").innerHTML = albumHeader(published);
+        }
+        await fixture.settle();
+        assert.equal(
+          fixture.visible("#track"),
+          true,
+          "Late album data must restore the track",
+        );
+        assert.equal(attempts, 2);
+      },
+    );
+  });
+}
+
+void test("Music keeps a late local year when an earlier album lookup finishes", async () => {
+  const pending = deferredResponse();
+  let requests = 0;
+  await withFixture(
+    {
+      host: "music.youtube.com",
+      html: `<ytmusic-app>${header}<ytmusic-browse-response>
+        ${albumHeader(" ")}
+        <${row} is-album-detail-page id="track"><a href="browse/MPREpending">Track</a></${row}>
+      </ytmusic-browse-response></ytmusic-app>`,
+      prepare(fixture) {
+        Reflect.set(fixture.window, "ytcfg", { get: () => "1.0.0" });
+        Object.assign(fixture.element("#track"), { data: song(older) });
+      },
+      fetch() {
+        requests++;
+        return pending.promise;
+      },
+    },
+    async (fixture) => {
+      setYear(fixture, current - 1);
+      assert.equal(requests, 1);
+      assert.equal(fixture.visible("#track"), false);
+      fixture.element(".year").textContent = String(current - 2);
+      await fixture.settle();
+      const beforeResponse = fixture.visible("#track");
+      pending.resolve(release(current));
+      await fixture.settle();
+      assert.equal(beforeResponse, true);
+      assert.equal(fixture.visible("#track"), true);
+      assert.equal(requests, 1);
+    },
+  );
+});
+
+void test("Music skips queued requests and retries after a local album year arrives", async () => {
+  const pending = deferredResponse();
+  const requests: string[] = [];
+  const ids = [older, newer, "third000001", "last0000001"];
+  const tracks = ids.map(
+    (id) => `<${row} is-album-detail-page id="${id}">Track</${row}>`,
+  );
+  await withFixture(
+    {
+      host: "music.youtube.com",
+      html: `<ytmusic-app>${header}<ytmusic-browse-response>
+        ${albumHeader(" ")}${tracks.join("")}
+      </ytmusic-browse-response></ytmusic-app>`,
+      prepare(fixture) {
+        Reflect.set(fixture.window, "ytcfg", { get: () => "1.0.0" });
+        for (const id of ids)
+          Object.assign(fixture.element("#" + id), { data: song(id) });
+      },
+      fetch(url) {
+        assert.ok(typeof url === "string");
+        requests.push(url);
+        return pending.promise;
+      },
+    },
+    async (fixture) => {
+      setYear(fixture, current - 1);
+      assert.equal(requests.length, 3);
+      fixture.element(".year").textContent = String(current - 2);
+      await fixture.settle();
+      assert.ok(ids.every((id) => fixture.visible("#" + id)));
+      pending.resolve(new Response(null, { status: 503 }));
+      await fixture.settle();
+      assert.equal(
+        requests.length,
+        3,
+        "Resolved tracks must not start or retry requests",
+      );
+    },
+  );
+});
+
+for (const timing of [
+  "before lookup",
+  "during completion",
+  "after failure",
+  "after success",
+] as const) {
+  void test(`Music shares album lookups with a second track added ${timing}`, async () => {
+    const shared = timing === "before lookup";
+    const pending = deferredResponse();
+    const requests: string[] = [];
+    await withFixture(
+      {
+        host: "music.youtube.com",
+        html: `<ytmusic-app>${header}<ytmusic-browse-response>
+          ${albumHeader(" ")}<${row} is-album-detail-page id="one"><a href="browse/MPREshared">Track</a></${row}>
+        </ytmusic-browse-response>${shared ? musicRow("two", "MPREshared") : ""}</ytmusic-app>`,
+        prepare(fixture) {
+          Reflect.set(fixture.window, "ytcfg", { get: () => "1.0.0" });
+          Object.assign(fixture.element("#one"), { data: song(older) });
+          if (shared)
+            Object.assign(fixture.element("#two"), { data: song(newer) });
+        },
+        fetch(url) {
+          assert.ok(typeof url === "string");
+          requests.push(url);
+          return requests.length === 1
+            ? pending.promise
+            : Promise.resolve(release(current - 2));
+        },
+      },
+      async (fixture) => {
+        setYear(fixture, current - 1);
+        assert.equal(requests.length, 1);
+        fixture.element(".year").textContent = String(current - 3);
+        await fixture.settle();
+        assert.equal(fixture.visible("#one"), true);
+        function insertSecond() {
+          fixture
+            .element("ytmusic-app")
+            .insertAdjacentHTML("beforeend", musicRow("two", "MPREshared"));
+          Object.assign(fixture.element("#two"), { data: song(newer) });
+        }
+        const success = timing === "after success";
+        const response = success
+          ? release(current - 3)
+          : new Response(null, { status: 503 });
+        if (timing === "during completion")
+          Object.defineProperty(response, "ok", {
+            get() {
+              queueMicrotask(insertSecond);
+              return false;
+            },
+          });
+        pending.resolve(response);
+        await fixture.settle();
+        if (success || timing === "after failure") {
+          assert.equal(requests.length, 1);
+          insertSecond();
+          await fixture.settle();
+        }
+        assert.ok(
+          requests.every((url) => url.includes("/browse")),
+          "A skipped lookup must not mark the album as failed",
+        );
+        assert.equal(requests.length, success ? 1 : 2);
+        assert.equal(fixture.visible("#two"), true);
+      },
+    );
+  });
+}
+
+void test("Music rechecks only the changed album once per batch in either direction", async () => {
+  const reads: string[] = [];
+  await withFixture(
+    {
+      host: "music.youtube.com",
+      html: `<ytmusic-app>${header}
+        <ytmusic-browse-response id="first">${albumHeader(String(current))}
+          <${row} is-album-detail-page id="one">One</${row}>
+          <${row} is-album-detail-page id="two">Two</${row}>
+        </ytmusic-browse-response>
+        <ytmusic-browse-response>${albumHeader(String(current - 3))}
+          <${row} is-album-detail-page id="other">Other</${row}>
+        </ytmusic-browse-response></ytmusic-app>`,
+      prepare(fixture) {
+        for (const [selector, id] of [
+          ["#one", older],
+          ["#two", newer],
+          ["#other", "other000001"],
+        ] as const) {
+          const data = song(id);
+          Object.defineProperty(fixture.element(selector), "data", {
+            get() {
+              reads.push(selector);
+              return data;
+            },
+          });
+        }
+      },
+    },
+    async (fixture) => {
+      const field = fixture.element("#first .year");
+      const visible = () =>
+        ["#one", "#two", "#other"].map((selector) => fixture.visible(selector));
+      setYear(fixture, current - 1);
+      assert.deepEqual(visible(), [false, false, true]);
+      reads.length = 0;
+      field.textContent = String(current - 4);
+      field.textContent = String(current - 2);
+      await fixture.settle();
+      assert.deepEqual(visible(), [true, true, true]);
+      assert.deepEqual(reads, ["#one", "#two"]);
+      field.textContent = String(current);
+      await fixture.settle();
+      assert.deepEqual(visible(), [false, false, true]);
+      setYear(fixture, current);
+      reads.length = 0;
+      field.textContent = String(current - 1);
+      fixture.element("#one").removeAttribute("is-album-detail-page");
+      await fixture.settle();
+      assert.deepEqual(reads, []);
+      assert.deepEqual(visible(), [true, true, true]);
+    },
+  );
+});
+
 void test("Music retries missing album data via track release metadata and ignores the upload year", async () => {
   const requests: string[] = [];
   await withFixture(

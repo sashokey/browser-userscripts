@@ -1,6 +1,10 @@
 import { read } from "./dom.ts";
 import { musicRequest } from "./music-request.ts";
 
+export const albumDetail = "is-album-detail-page";
+const albumPage = "ytmusic-browse-response";
+const albumSubtitle = "ytmusic-responsive-header-renderer .subtitle";
+
 function year(text: unknown): number | undefined {
   if (typeof text !== "string") return;
   const match = /(?:^|•)\s*((?:19|20)\d{2})\s*$/u.exec(text);
@@ -73,16 +77,15 @@ function albumId(row: Element): string | undefined {
 }
 
 function localYear(row: Element): number | undefined {
-  if (!row.hasAttribute("is-album-detail-page")) return;
-  const subtitle = row
-    .closest("ytmusic-browse-response")
-    ?.querySelector("ytmusic-responsive-header-renderer .subtitle");
+  if (!row.hasAttribute(albumDetail)) return;
+  const subtitle = row.closest(albumPage)?.querySelector(albumSubtitle);
   return year(subtitle?.textContent);
 }
 
 type Lookup = {
-  album: string | undefined;
-  videoId: string;
+  key: string;
+  endpoint: "browse" | "player";
+  tracks: Set<string>;
   rows: Set<Element>;
   playback: boolean;
 };
@@ -93,33 +96,35 @@ async function lookup(
   job: Lookup,
   version: string | undefined,
   signal: AbortSignal,
-) {
+  needed: () => boolean,
+): Promise<number | "skipped" | undefined> {
   if (version === undefined || !/^\d+(?:\.\d+)+$/u.test(version)) return;
   const client = {
     clientName: "WEB_REMIX",
     clientVersion: version,
     platform: "DESKTOP",
   };
-  const { album, videoId } = job;
+  const { key, endpoint } = job;
   for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+    if (!needed()) return "skipped";
     try {
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
-      if (album !== undefined) {
+      if (endpoint === "browse") {
         const data = await musicRequest(
-          "browse",
+          endpoint,
           client,
-          { browseId: album },
+          { browseId: key },
           deadline,
         );
         if (data !== undefined) return albumYear(data);
       } else {
         const data = await musicRequest(
-          "player",
+          endpoint,
           client,
-          { videoId },
+          { videoId: key },
           deadline,
         );
-        const result = trackYear(data, videoId);
+        const result = trackYear(data, key);
         if (result !== undefined) return result;
       }
     } catch {
@@ -144,6 +149,26 @@ export function releaseFilter(
   let lifetime = new AbortController();
   let active = 0;
 
+  function filtering() {
+    return limit !== current;
+  }
+
+  function changedAlbum(target: Element, record: MutationRecord) {
+    if (!filtering() || record.type === "attributes") return;
+    const album = target.closest(albumPage);
+    if (album?.isConnected !== true) return;
+    if (target.closest(albumSubtitle) !== null) return album;
+    for (const node of record.addedNodes) {
+      if (
+        node instanceof Element &&
+        (node.matches(albumSubtitle) ||
+          node.querySelector(albumSubtitle) !== null)
+      )
+        return album;
+    }
+    return undefined;
+  }
+
   function remember(key: string, value: number) {
     if (years.size >= 2000 && !years.has(key)) {
       const oldest = years.keys().next().value;
@@ -162,20 +187,29 @@ export function releaseFilter(
   }
 
   async function run(job: Lookup, signal: AbortSignal) {
-    const result = await lookup(job, version(), signal);
+    function needed(): boolean {
+      for (const id of job.tracks) if (!years.has(id)) return true;
+      return false;
+    }
+    const result = await lookup(job, version(), signal, needed);
     if (signal.aborted) return;
     active--;
-    const key = job.album ?? job.videoId;
-    pending.delete(key);
-    if (result === undefined) failed.add(key);
-    else remember(key, result);
+    pending.delete(job.key);
+    if (result === undefined) {
+      if (needed()) failed.add(job.key);
+    } else if (
+      result !== "skipped" &&
+      (job.endpoint === "browse" || needed())
+    ) {
+      remember(job.key, result);
+    }
     for (const row of job.rows) if (row.isConnected) update(row);
     if (job.playback) playbackChanged();
     pump();
   }
 
   function status(videoId: string, row?: Element): ReleaseStatus {
-    if (limit === current) return "allowed";
+    if (!filtering()) return "allowed";
     const local = row === undefined ? undefined : localYear(row);
     if (local !== undefined) remember(videoId, local);
     const cached = years.get(videoId);
@@ -195,10 +229,17 @@ export function releaseFilter(
     if (failed.has(key)) return "blocked";
     let job = pending.get(key);
     if (job === undefined) {
-      job = { album, videoId, rows: new Set(), playback: false };
+      job = {
+        key,
+        endpoint: album === undefined ? "player" : "browse",
+        tracks: new Set(),
+        rows: new Set(),
+        playback: false,
+      };
       pending.set(key, job);
       queue.push(job);
     }
+    job.tracks.add(videoId);
     if (row !== undefined) job.rows.add(row);
     else if (!job.playback) {
       job.playback = true;
@@ -229,10 +270,10 @@ export function releaseFilter(
   }
 
   function navigate() {
-    if (limit === current) return false;
+    if (!filtering()) return false;
     cancel();
     return true;
   }
 
-  return { status, cancel, select, navigate };
+  return { status, cancel, select, navigate, filtering, changedAlbum };
 }

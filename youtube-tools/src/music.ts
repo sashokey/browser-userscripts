@@ -13,10 +13,11 @@ import {
 } from "./music-tracks.ts";
 import { playbackSession } from "./music-session.ts";
 import { savedYear, yearSelector } from "./music-year.ts";
-import { releaseFilter } from "./music-release.ts";
+import { albumDetail, releaseFilter } from "./music-release.ts";
 const appSelector = "ytmusic-app";
 const musicRows =
   "ytmusic-two-row-item-renderer,ytmusic-responsive-list-item-renderer,ytmusic-card-shelf-renderer,ytmusic-player-queue-item";
+const albumRows = `:is(${musicRows})[${albumDetail}]`;
 const filtered = "data-youtube-tools-video";
 const queueSelector = "ytmusic-player-queue,ytmusic-player-queue-item";
 export function music(): void {
@@ -84,6 +85,37 @@ export function music(): void {
     for (const row of node.querySelectorAll(musicRows)) changed.add(row);
   }
 
+  function changedRows(records: readonly MutationRecord[]) {
+    const changed = new Set<Element>();
+    let albums: Set<Element> | undefined;
+    let queueChanged = false;
+    for (const record of records) {
+      if (record.attributeName === albumDetail && !years.filtering()) continue;
+      const element =
+        record.target instanceof Element
+          ? record.target
+          : record.target.parentElement;
+      const row = element?.closest(musicRows);
+      if (row != null) changed.add(row);
+      else if (element !== null) {
+        const album = years.changedAlbum(element, record);
+        if (album !== undefined) (albums ??= new Set<Element>()).add(album);
+      }
+      queueChanged ||= Boolean(element?.closest(queueSelector));
+      for (const node of record.addedNodes) {
+        collect(node, changed);
+        if (node instanceof Element)
+          queueChanged ||=
+            node.matches(queueSelector) ||
+            Boolean(node.querySelector(queueSelector));
+      }
+    }
+    if (albums !== undefined)
+      for (const album of albums)
+        for (const row of album.querySelectorAll(albumRows)) changed.add(row);
+    return { changed, queueChanged };
+  }
+
   const observer = new MutationObserver((records) => {
     if (app?.isConnected !== true) return;
     updateQueue();
@@ -103,24 +135,7 @@ export function music(): void {
       )
     )
       syncYear(app);
-    const changed = new Set<Element>();
-    let queueChanged = false;
-    for (const record of records) {
-      const element =
-        record.target instanceof Element
-          ? record.target
-          : record.target.parentElement;
-      const row = element?.closest(musicRows);
-      if (row != null) changed.add(row);
-      queueChanged ||= Boolean(element?.closest(queueSelector));
-      for (const node of record.addedNodes) {
-        collect(node, changed);
-        if (node instanceof Element)
-          queueChanged ||=
-            node.matches(queueSelector) ||
-            Boolean(node.querySelector(queueSelector));
-      }
-    }
+    const { changed, queueChanged } = changedRows(records);
     for (const row of changed) update(row);
 
     if (queueChanged) {
@@ -165,7 +180,7 @@ export function music(): void {
       subtree: true,
       childList: true,
       characterData: true,
-      attributeFilter: ["href", "selected"],
+      attributeFilter: ["href", "selected", albumDetail],
     });
     syncLibrary(app);
     for (const row of app.querySelectorAll(musicRows)) update(row);
