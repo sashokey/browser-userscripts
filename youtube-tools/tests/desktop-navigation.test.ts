@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appTag, hosts, withFixture } from "./fixture-dom.ts";
+import { appTag, hosts, withFixture, type Fixture } from "./fixture-dom.ts";
 
 const createIcon =
   "M12 3a1 1 0 00-1 1v7H4a1 1 0 000 2h7v7a1 1 0 002 0v-7h7a1 1 0 000-2h-7V4a1 1 0 00-1-1Z";
@@ -34,6 +34,21 @@ function guideEntry(href: string, label: string, path: string): string {
 
 const watchLaterPath = "M2 2h3";
 const historyPath = "M3 3h4";
+function registerGuideIcons({ window }: Fixture) {
+  window.customElements.define(
+    "yt-icon",
+    class extends window.HTMLElement {
+      connectedCallback(): void {
+        const name = this.getAttribute("icon");
+        if (name !== "yt-icons:watch_later" && name !== "yt-icons:history")
+          return;
+        const path = name === "yt-icons:history" ? historyPath : watchLaterPath;
+        this.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+      }
+    },
+  );
+}
+
 const compactGuide = `<ytd-mini-guide-renderer>
   <div id="items">
     ${compactEntry("/", "Главная")}
@@ -72,6 +87,7 @@ void test("desktop compact guide uses the labels, links, and icons from You", ()
     {
       host: "www.youtube.com",
       html: `<ytd-app>${compactGuide}${expandedGuide}</ytd-app>`,
+      prepare: registerGuideIcons,
     },
     ({ document, window }) => {
       const links = Array.from(document.querySelectorAll(compactLinks));
@@ -108,12 +124,13 @@ void test("desktop compact guide uses the labels, links, and icons from You", ()
     },
   ));
 
-void test("desktop shortcuts work before the guide loads and adopt its icons when it appears", () =>
+void test("desktop shortcuts show native icons before the guide loads and adopt its labels", () =>
   withFixture(
     {
       host: "www.youtube.com",
       language: "ru-RU",
       html: `<ytd-app><div id="content">${compactGuide}</div><div id="guide-inner-content"></div></ytd-app>`,
+      prepare: registerGuideIcons,
     },
     async (fixture) => {
       const routes = () =>
@@ -127,6 +144,26 @@ void test("desktop shortcuts work before the guide loads and adopt its icons whe
       assert.equal(later.getAttribute("aria-label"), "Смотреть позже");
       assert.ok(
         (later.querySelector("svg path")?.getAttribute("d")?.length ?? 0) > 0,
+      );
+      const history = fixture.element(
+        'ytd-mini-guide-renderer a[href="/feed/history"]',
+      );
+      const icons = [later, history].map((link) =>
+        link.querySelector("yt-icon"),
+      );
+      assert.deepEqual(
+        icons.map((icon) => icon?.getAttribute("icon")),
+        ["yt-icons:watch_later", "yt-icons:history"],
+      );
+      for (const icon of icons)
+        assert.equal(icon?.getAttribute("aria-hidden"), "true");
+      assert.equal(
+        later.querySelector("svg path")?.getAttribute("d"),
+        watchLaterPath,
+      );
+      assert.equal(
+        history.querySelector("svg path")?.getAttribute("d"),
+        historyPath,
       );
       assert.equal(
         later.querySelector(".title")?.textContent,
@@ -149,6 +186,19 @@ void test("desktop shortcuts work before the guide loads and adopt its icons whe
         later.querySelector(".title")?.textContent,
         "Посмотреть\nпозже",
       );
+      const source = fixture.element(
+        'ytd-guide-renderer a[href="/feed/history"]',
+      );
+      source.querySelector("svg")?.remove();
+      source.title = "Журнал";
+      await fixture.settle();
+      assert.equal(history.getAttribute("aria-label"), "Журнал");
+      assert.equal(
+        history.querySelector("svg path")?.getAttribute("d"),
+        historyPath,
+      );
+      assert.equal(later.querySelector("yt-icon"), icons[0]);
+      assert.equal(history.querySelector("yt-icon"), icons[1]);
 
       fixture.element("#content").innerHTML = compactGuide;
       fixture.navigate("/feed/history");
@@ -162,6 +212,7 @@ void test("desktop rail keeps shortcut icons and native spacing without labels",
     {
       host: "www.youtube.com",
       language: "ru",
+      prepare: registerGuideIcons,
       html: `<style>ytd-mini-guide-entry-renderer a#endpoint { padding: 8px 0 }</style>
         <ytd-app><ytd-mini-guide-renderer rail no-labels>
           ${[

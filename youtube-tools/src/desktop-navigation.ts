@@ -1,4 +1,4 @@
-import { app, navigation, ready, svg } from "./dom.ts";
+import { app, navigation, ready } from "./dom.ts";
 
 const createIcon =
   "M12 3a1 1 0 00-1 1v7H4a1 1 0 000 2h7v7a1 1 0 002 0v-7h7a1 1 0 000-2h-7V4a1 1 0 00-1-1Z";
@@ -6,24 +6,23 @@ const createIcon =
 const shortcutAttribute = "data-ytt-compact-shortcut";
 const endpoint = "ytd-mini-guide-entry-renderer > a#endpoint";
 const watchLaterHref = "/playlist?list=WL";
-type ShortcutContent = { title: string; path: string };
 type Shortcut = {
   entry: string;
   href: string;
-  path: string;
+  icon: string;
   labels: Record<"en" | "ru", string>;
 };
 const shortcuts: readonly Shortcut[] = [
   {
     entry: ':is([href="/shorts/"],[href="/shorts"])',
     href: watchLaterHref,
-    path: "M12 1C5.925 1 1 5.925 1 12s4.925 11 11 11 11-4.925 11-11S18.075 1 12 1Zm0 2a9 9 0 110 18.001A9 9 0 0112 3Zm0 3a1 1 0 00-1 1v5.565l.485.292 3.33 2a1 1 0 001.03-1.714L13 11.435V7a1 1 0 00-1-1Z",
+    icon: "yt-icons:watch_later",
     labels: { en: "Watch later", ru: "Смотреть позже" },
   },
   {
     entry: '[href="/feed/subscriptions"]',
     href: "/feed/history",
-    path: "M8.76 1.487a11 11 0 11-7.54 12.706 1 1 0 011.96-.4 9 9 0 0014.254 5.38A9 9 0 0016.79 4.38 9 9 0 004.518 7H7a1 1 0 010 2H1V3a1 1 0 012 0v2.678a11 11 0 015.76-4.192ZM12 6a1 1 0 00-1 1v5.58l.504.288 3.5 2a1 1 0 10.992-1.736L13 11.42V7a1 1 0 00-1-1Z",
+    icon: "yt-icons:history",
     labels: { en: "History", ru: "История" },
   },
 ];
@@ -69,7 +68,7 @@ function watchGuides(root: Element, signal: AbortSignal): void {
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ["href", "title", "d"],
+          attributeFilter: ["href", "title"],
         });
         for (
           let parent = guide.parentElement;
@@ -133,21 +132,17 @@ function replaceShortcut(
   if (original === undefined) return;
 
   const installed = original.hasAttribute(shortcutAttribute);
-  const content =
-    nativeShortcut(expanded, href) ??
-    (installed ? undefined : fallbackShortcut(shortcut));
+  const title =
+    nativeTitle(expanded, href) ??
+    (installed ? undefined : fallbackTitle(shortcut));
   const label = original.querySelector(":scope > span.title");
-  if (content === undefined || label === null) return;
-  const { title, path } = content;
+  if (title === undefined || label === null) return;
   const caption =
     href === watchLaterHref
       ? title.replace(/^(\S+)\s+(\S+)$/u, "$1\n$2")
       : title;
 
   if (installed) {
-    const shape = original.querySelector(":scope > svg path");
-    if (shape !== null && shape.getAttribute("d") !== path)
-      shape.setAttribute("d", path);
     if (original.title !== title) {
       original.title = title;
       original.setAttribute("aria-label", title);
@@ -169,13 +164,11 @@ function replaceShortcut(
     event.stopPropagation();
   });
 
-  const graphic = svg(path);
+  const graphic = document.createElement("yt-icon");
+  graphic.setAttribute("icon", shortcut.icon);
+  graphic.setAttribute("aria-hidden", "true");
   graphic.id = icon.id;
   graphic.setAttribute("class", icon.getAttribute("class") ?? "");
-  graphic.setAttribute("width", "24");
-  graphic.setAttribute("height", "24");
-  graphic.setAttribute("fill", "currentColor");
-  graphic.setAttribute("focusable", "false");
 
   const text = document.createElement("span");
   text.className = label.className;
@@ -184,27 +177,17 @@ function replaceShortcut(
   original.replaceWith(replacement);
 }
 
-function nativeShortcut(
-  guide: Element | null,
-  href: string,
-): ShortcutContent | undefined {
+function nativeTitle(guide: Element | null, href: string): string | undefined {
   const sources = guide?.querySelectorAll(
     `ytd-guide-collapsible-section-entry-renderer ytd-guide-entry-renderer > a#endpoint[href="${href}"]`,
   );
   if (sources?.length !== 1) return;
-  const source = sources[0];
-  const title = source?.getAttribute("title")?.trim();
-  const path = source?.querySelector("yt-icon svg path")?.getAttribute("d");
-  return title !== undefined && title !== "" && path != null && path !== ""
-    ? { title, path }
-    : undefined;
+  const title = sources[0]?.getAttribute("title")?.trim();
+  return title === "" ? undefined : title;
 }
 
-function fallbackShortcut({
-  labels,
-  path,
-}: Shortcut): ShortcutContent | undefined {
+function fallbackTitle({ labels }: Shortcut): string | undefined {
   const locale = document.documentElement.lang.toLowerCase().split("-")[0];
   if (locale !== "en" && locale !== "ru") return;
-  return { title: labels[locale], path };
+  return labels[locale];
 }
