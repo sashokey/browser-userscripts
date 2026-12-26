@@ -42,6 +42,25 @@ function appendSwitch(root: HTMLElement, text: string, checked: boolean, tooltip
   return input;
 }
 
+function currentPanel(panel: Panel) {
+  return panel.root.isConnected && panel.price.isConnected &&
+    panel.price.contains(panel.range) && validPrice(panel.range);
+}
+
+function canRestoreFocus(panels: ReadonlyMap<HTMLElement, Panel>) {
+  const active = document.activeElement;
+  if (active === null || active === document.body) return true;
+  const root = active.closest<HTMLElement>('[data-ozr]');
+  const owner = root === null ? undefined : panels.get(root);
+  return owner !== undefined && !currentPanel(owner);
+}
+
+interface PanelFocus {
+  kind: RangeKind;
+  index: number;
+  selection: Pick<HTMLInputElement, 'selectionStart' | 'selectionEnd'>;
+}
+
 export function createControls(apply: () => void, schedule: (node: ParentNode) => void) {
   const deliveryPanels = new Map<HTMLElement, { anchor: HTMLElement; input: HTMLInputElement }>();
 
@@ -49,7 +68,7 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
   let values = defaultRanges();
   let context: string | undefined;
   let draft: { kind: RangeKind; values: string[]; due?: number } | null = null;
-  let focus: { kind: RangeKind; index: number; start: number | null; end: number | null } | null = null;
+  let focus: PanelFocus | null = null;
   const hydratedPrices = new WeakSet<Element>();
 
   let timer: number | undefined,
@@ -184,6 +203,7 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
   }
 
   function onEvent(event: Event) {
+    if (event.type === 'focusin') focus = null;
     if (!(event.target instanceof Element)) return;
     const root = event.target.closest<HTMLElement>('[data-ozr]');
     const panel = root !== null ? panels.get(root) : undefined;
@@ -197,24 +217,12 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
           ?.focus();
       return;
     }
-    if (event.type === 'focusin') {
-      focus = {
-        kind: panel.kind,
-        index: panel.inputs.indexOf(input),
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
-      paint(panel);
-    }
-    if (input.disabled || input.readOnly) return;
+    if (event.type !== 'focusin' && (input.disabled || input.readOnly)) return;
+    if (event.type === 'focusin' || event.type === 'input')
+      focus = { kind: panel.kind, index: panel.inputs.indexOf(input), selection: input };
+    if (event.type === 'focusin') paint(panel);
     if (event.type === 'input') {
       draft = { kind: panel.kind, values: panel.inputs.map((input) => input.value) };
-      focus = {
-        kind: panel.kind,
-        index: panel.inputs.indexOf(input),
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
       clearTimeout(timer);
       if (!(event instanceof InputEvent && event.isComposing) && renderValidation(panel, 'edit') !== null) {
         draft.due = Date.now() + 450;
@@ -301,12 +309,12 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
         });
         renderValidation(panel, 'edit');
       }
+      const saved = focus;
       anchor.after(root);
-      if (focus?.kind === kind) {
-        const saved = focus,
-          input = inputs[saved.index];
+      if (saved?.kind === kind && focus === saved && canRestoreFocus(panels)) {
+        const input = inputs[saved.index];
+        input?.setSelectionRange(saved.selection.selectionStart, saved.selection.selectionEnd);
         input?.focus({ preventScroll: true });
-        input?.setSelectionRange(saved.start, saved.end);
       }
       scheduleDraft(panel);
     } else if (panel.root.previousElementSibling !== anchor) {
@@ -343,17 +351,16 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
   }
   function syncPanels(listing: HTMLElement | null) {
     for (const [root, panel] of panels) {
-      if (
-        !root.isConnected ||
-        !panel.price.isConnected ||
-        !panel.price.contains(panel.range) ||
-        !validPrice(panel.range)
-      ) {
+      if (!currentPanel(panel)) {
         root.remove();
         panels.delete(root);
       }
     }
 
+    if (focus?.selection instanceof HTMLInputElement && !focus.selection.isConnected) {
+      const { selectionStart, selectionEnd } = focus.selection;
+      focus.selection = { selectionStart, selectionEnd };
+    }
     mountDelivery(listing);
   }
   function clear() {
