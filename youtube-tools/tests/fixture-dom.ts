@@ -85,6 +85,9 @@ export class Fixture {
   readonly local: Set<Listener> = new Set();
   frameClock?: TestContext["mock"]["timers"];
   readonly geometry = new WeakMap<Element, DOMRect>();
+  readonly resizeObservers = new Set<
+    ResizeObserver & { targets: Set<Element>; callback: ResizeObserverCallback }
+  >();
 
   constructor(dom: JSDOM, options: FixtureOptions) {
     this.dom = dom;
@@ -92,6 +95,7 @@ export class Fixture {
     this.document = dom.window.document;
     this.storage = options.storage ?? preferences();
     const { window, document } = this;
+    const observers = this.resizeObservers;
     const head = document.head;
     function rejectNetwork() {
       throw new Error("Unexpected network request in YouTube fixture");
@@ -114,9 +118,23 @@ export class Fixture {
       },
       ResizeObserver: {
         value: class {
-          observe() {}
-          unobserve() {}
-          disconnect() {}
+          readonly targets = new Set<Element>();
+          readonly callback: ResizeObserverCallback;
+          constructor(callback: ResizeObserverCallback) {
+            this.callback = callback;
+          }
+          observe(target: Element) {
+            this.targets.add(target);
+            observers.add(this);
+          }
+          unobserve(target: Element) {
+            this.targets.delete(target);
+            if (this.targets.size === 0) observers.delete(this);
+          }
+          disconnect() {
+            this.targets.clear();
+            observers.delete(this);
+          }
         },
       },
       GM_getValue: {
@@ -212,6 +230,18 @@ export class Fixture {
 
   signal(target: EventTarget, name: string): void {
     target.dispatchEvent(new this.window.Event(name, { bubbles: true }));
+  }
+
+  resize(target: Element): void {
+    const entry = {
+      target,
+      contentRect: target.getBoundingClientRect(),
+      borderBoxSize: [],
+      contentBoxSize: [],
+      devicePixelContentBoxSize: [],
+    };
+    for (const observer of [...this.resizeObservers])
+      if (observer.targets.has(target)) observer.callback([entry], observer);
   }
 
   element(selector: string): HTMLElement {

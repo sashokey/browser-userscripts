@@ -209,7 +209,8 @@ for (const site of hosts) {
       const button = audioButton(f);
       assert.ok(button.closest(buttonSlot) !== null);
       assert.equal(button.getAttribute("role"), "switch");
-      assert.equal(button.getAttribute("title"), "Audio only");
+      assert.equal(button.getAttribute("aria-label"), "Audio only");
+      assert.equal(button.getAttribute("title"), mobile ? "Audio only" : null);
       f.navigate(watch);
       await f.settle();
       assert.equal(audioButton(f), button);

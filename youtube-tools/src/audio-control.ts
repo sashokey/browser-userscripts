@@ -2,6 +2,7 @@ import { activation, app, mobile, navigation, observeAppTree } from "./dom.ts";
 import { enabled, flip, listen } from "./state.ts";
 import { message } from "./language.ts";
 import { createAudioSwitch, isWatchPlayback } from "./audio-switch.ts";
+import { audioTooltip } from "./audio-tooltip.ts";
 import {
   requestControls,
   restoreVideoPosition,
@@ -18,6 +19,7 @@ const styles = `
   button.ytt-audio-toggle:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
   button.ytt-audio-toggle[aria-checked=true]::after{content:"";position:absolute;bottom:3px;left:calc(50% - 9px);width:18px;height:3px;border-radius:2px;background:#ff0033}
   button.ytt-audio-toggle svg{width:24px;height:24px;pointer-events:none;filter:drop-shadow(0 1px 2px #0006)}
+  #movie_player > [data-ytt-audio-hint] .ytp-tooltip-keyboard-shortcut{display:none!important}
   .player-controls-top button.ytt-audio-toggle{width:44px;height:48px}
   button.ytt-audio-floating{position:absolute;inset-inline-end:12px;top:8px;z-index:4;width:44px;height:44px;border-radius:50%;background:#0009}
   button.ytt-audio-floating:hover{background:#000b}
@@ -78,7 +80,7 @@ function createButton(
   button.type = "button";
   button.setAttribute("role", "switch");
   button.setAttribute("aria-label", message("audio"));
-  button.title = message("audio");
+  if (mobile) button.title = message("audio");
   button.append(headphones());
   const reflect = () => {
     button.setAttribute("aria-checked", String(enabled("audioOnly")));
@@ -204,6 +206,7 @@ export function audioControl(): void {
     function listenForControls(host: HTMLElement | null): void {
       if (host === null) return;
       playerEvents = new AbortController();
+      if (button !== undefined) audioTooltip(button, playerEvents.signal);
       const options = {
         capture: true,
         passive: true,

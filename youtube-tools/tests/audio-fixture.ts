@@ -47,6 +47,17 @@ export function audioButton(f: Fixture): HTMLButtonElement {
   return button;
 }
 
+export function playerTooltip(f: Fixture) {
+  const box = f.document.createElement("div");
+  box.setAttribute("data-layer", "4");
+  box.setAttribute("aria-live", "polite");
+  box.style.display = "none";
+  box.innerHTML =
+    '<div class="ytp-tooltip-text-wrapper"><div class="ytp-tooltip-bottom-text"><span class="ytp-tooltip-text">Settings</span><span class="ytp-tooltip-keyboard-shortcut"></span></div></div>';
+  f.element("#movie_player").append(box);
+  return box;
+}
+
 export function playerFixture(f: Fixture, audio: boolean) {
   const player = f.element("#movie_player");
   const media = f.element("video.html5-main-video");

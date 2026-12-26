@@ -8,7 +8,12 @@ import {
   type Fixture,
   type Host,
 } from "./fixture-dom.ts";
-import { audioButton, playerMarkup, watch } from "./audio-fixture.ts";
+import {
+  audioButton,
+  playerMarkup,
+  playerTooltip,
+  watch,
+} from "./audio-fixture.ts";
 import { translations } from "./locales.ts";
 
 const keyboard =
@@ -73,7 +78,21 @@ for (const host of hosts) {
             );
             assert.equal(buttons.length, 1);
             assert.equal(buttons[0]?.getAttribute("aria-label"), locale.audio);
-            assert.equal(buttons[0].getAttribute("title"), locale.audio);
+            const button = buttons[0];
+            if (host === "m.youtube.com") {
+              assert.equal(button.getAttribute("title"), locale.audio);
+              return;
+            }
+            const hint = playerTooltip(fixture);
+            assert.equal(button.hasAttribute("title"), false);
+            fixture.signal(button, "mouseenter");
+            assert.equal(fixture.visible(".ytp-tooltip"), true);
+            assert.equal(
+              hint.querySelector(".ytp-tooltip-text")?.textContent,
+              locale.audio,
+            );
+            fixture.signal(button, "mouseleave");
+            assert.equal(fixture.visible(".ytp-tooltip"), false);
           },
         ),
     );
