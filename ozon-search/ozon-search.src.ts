@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ozon - Rating and Review Filters
 // @namespace    https://github.com/sashokey/browser-userscripts
-// @version      19
+// @version      20
 // @description  Violentmonkey: adds rating and review ranges and a 30-minute delivery filter. Filters loaded and newly loaded products.
 // @match        https://www.ozon.ru/*
 // @match        https://ozon.ru/*
@@ -99,14 +99,16 @@ import { createControls } from './src/controls.ts';
   }
 
   function onWidgetChanges(records: MutationRecord[]) {
+    let removedSearchElement = false;
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
       if (target === null || target.closest('[data-ozr], [data-ozr-empty]') !== null) continue;
       const search = target.closest<HTMLElement>(SEARCH);
       if (search !== null) {
+        removedSearchElement ||= [...record.removedNodes].some(node => node instanceof Element);
         if (
           record.attributeName === 'title' ||
-          [...record.addedNodes, ...record.removedNodes].some(
+          [...record.addedNodes].some(
             (node) =>
               node instanceof Element &&
               (node.matches(FRESH_FLAG) || node.querySelector(FRESH_FLAG) !== null),
@@ -125,6 +127,7 @@ import { createControls } from './src/controls.ts';
       else for (const node of record.addedNodes) if (node instanceof HTMLElement) schedule(node);
       if (record.removedNodes.length > 0 && grid !== null) schedule();
     }
+    if (removedSearchElement && frame === 0 && controls.deliveryEnded(activeRoot)) schedule();
   }
 
   const widgetObserver = new MutationObserver(onWidgetChanges);

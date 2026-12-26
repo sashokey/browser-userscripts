@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { artifacts, withDom, type Fixture } from './dom.ts';
-import { initialProducts, listing, priceFilter, product } from './fixtures/listing.ts';
+import { initialProducts, listing, priceFilter, product, trackButtonReads } from './fixtures/listing.ts';
 
 const ordinary = '/search/?text=usb';
 const preference = 'ozon-rating-range-fresh-only';
@@ -16,6 +16,68 @@ function visible(dom: Fixture) {
 }
 
 for (const artifact of artifacts) {
+  for (const enabled of [false, true]) {
+    for (const order of ['remove', 'title first', 'detach first', 'empty wrapper']) {
+      void test(`${artifact}: clears a removed Fresh marker without an unrelated refresh, ${order}, saved ${String(enabled)}`, () =>
+        withDom(artifact, listing(), ordinary, async (dom, code) => {
+          const root = await dom.find('#layoutPage').element();
+          root.insertAdjacentHTML('afterbegin', header);
+          const badge = await dom.find('[title="Ozon fresh"]').element();
+          const wrapper = dom.window.document.createElement('div');
+          badge.replaceWith(wrapper);
+          wrapper.append(badge);
+          dom.window.sessionStorage.setItem(preference, String(enabled));
+          dom.run(code);
+          await dom.afterLayout();
+          await dom.afterLayout();
+          assert.deepEqual(visible(dom), enabled ? fast : all);
+          assert.equal((await dom.find(toggle).input()).checked, enabled);
+          const reads = trackButtonReads(dom);
+          if (order === 'empty wrapper') {
+            wrapper.remove();
+            wrapper.replaceChildren();
+          } else {
+            if (order === 'title first') badge.removeAttribute('title');
+            badge.remove();
+            if (order === 'detach first') badge.removeAttribute('title');
+          }
+          await dom.afterLayout();
+          assert.deepEqual(visible(dom), all);
+          assert.equal(dom.find(toggle).count(), 0);
+          assert.deepEqual(reads(), []);
+          assert.equal(dom.window.sessionStorage.getItem(preference), String(enabled));
+          badge.title = 'Ozon fresh';
+          (await dom.find('[data-widget="searchBarDesktop"]').element()).append(badge);
+          await dom.afterLayout();
+          assert.deepEqual(visible(dom), enabled ? fast : all);
+          assert.equal((await dom.find(toggle).input()).checked, enabled);
+        }));
+    }
+  }
+
+  for (const mode of ['ordinary', 'marker', 'address']) {
+    void test(`${artifact}: unrelated search removals leave ${mode} results idle`, t =>
+      withDom(artifact, listing(), mode === 'address' ? '/category/supermarket-25000/' : ordinary, async (dom, code) => {
+        const root = await dom.find('#layoutPage').element();
+        root.insertAdjacentHTML('afterbegin', header);
+        if (mode !== 'marker') (await dom.find('[title="Ozon fresh"]').element()).remove();
+        const search = await dom.find('[data-widget="searchBarDesktop"]').element();
+        search.insertAdjacentHTML('beforeend', '<span>Suggestion</span><div>History</div>');
+        dom.window.sessionStorage.setItem(preference, 'true');
+        dom.run(code);
+        await dom.afterLayout();
+        await dom.afterLayout();
+        const frame = dom.window.requestAnimationFrame.bind(dom.window);
+        const requests = t.mock.method(dom.window, 'requestAnimationFrame');
+        search.lastElementChild?.remove();
+        search.lastElementChild?.remove();
+        await new Promise<void>(resolve => { frame(() => { frame(() => { resolve(); }); }); });
+        assert.equal(requests.mock.callCount(), 0);
+        assert.deepEqual(visible(dom), mode === 'ordinary' ? all : fast);
+        assert.equal(dom.find(toggle).count(), mode === 'ordinary' ? 0 : 1);
+      }));
+  }
+
   for (const enabled of [false, true]) {
     void test(`${artifact}: a stale Fresh header cannot filter ordinary results, saved ${String(enabled)}`, () =>
       withDom(artifact, listing(), ordinary, async (dom, code) => {

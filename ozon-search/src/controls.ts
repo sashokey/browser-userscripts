@@ -330,6 +330,9 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
     return panel.root;
   }
 
+  function deliveryEnded(listing: HTMLElement | null) {
+    return deliveryPanels.size > 0 && listing !== null && !isFresh(listing);
+  }
   function readFilter(listing: HTMLElement | null) {
     const { lo, hi, min, max } = limits(values);
     const rated = panels.size > 0 && (lo > 0 || hi < 5);
@@ -365,5 +368,5 @@ export function createControls(apply: () => void, schedule: (node: ParentNode) =
   for (const name of ['input', 'focusin', 'focusout', 'keydown', 'click'])
     document.addEventListener(name, onEvent);
 
-  return { mount, syncPanels, readFilter, clear, syncContext };
+  return { mount, syncPanels, readFilter, deliveryEnded, clear, syncContext };
 }
