@@ -152,6 +152,71 @@ for (const host of hosts) {
   });
 }
 
+void test("the mobile watched filter keeps YouTube's switch in sync across navigation", () =>
+  withFixture(
+    {
+      host: "m.youtube.com",
+      html: settings("m.youtube.com"),
+      path: "/select_site",
+    },
+    async (fixture) => {
+      function checkSwitch(checked: boolean) {
+        const row = fixture.element("ytm-settings button[role=switch]");
+        assert.equal(controls(fixture).length, 1);
+        assert.equal(row.getAttribute("aria-checked"), String(checked));
+        assert.ok(row.matches(".setting-generic-category"));
+        assert.ok(
+          row.querySelector(".setting-generic-category-icon c3-icon svg") !==
+            null,
+        );
+        assert.equal(
+          row.querySelector(".setting-generic-category-title-block .title-text")
+            ?.textContent,
+          "Watched videos",
+        );
+        const shape = fixture.element(
+          "ytm-setting-boolean-renderer .setting-boolean-toggle-button switch-shape.ytSwitchShapeHost",
+        );
+        assert.ok(row.contains(shape));
+        for (const part of ["ytSwitchShapeTrack", "ytSwitchShapeKnob"]) {
+          const element = shape.querySelector("." + part);
+          assert.ok(element !== null);
+          assert.equal(element.classList.contains(part + "Active"), checked);
+        }
+        return row;
+      }
+
+      const original = checkSwitch(false);
+      fixture.element(".ytSwitchShapeKnob").click();
+      assert.equal(fixture.storage.values.get("showWatched"), true);
+      assert.equal(checkSwitch(true), original);
+      fixture.change("showWatched", false, true);
+      checkSwitch(false);
+      fixture.navigate("/");
+      assert.equal(controls(fixture).length, 0);
+      fixture.change("showWatched", true, true);
+      fixture.navigate("/select_site");
+      await fixture.settle();
+      const current = checkSwitch(true);
+      assert.notEqual(current, original);
+      original.click();
+      checkSwitch(true);
+      current.dispatchEvent(
+        new fixture.window.KeyboardEvent("keydown", { key: " " }),
+      );
+      checkSwitch(false);
+      fixture
+        .element("ytm-settings")
+        .replaceWith(fixture.document.createElement("ytm-settings"));
+      await fixture.settle();
+      assert.notEqual(checkSwitch(false), current);
+      fixture.element(".title-text").click();
+      checkSwitch(true);
+      fixture.change("showWatched", undefined, true);
+      checkSwitch(false);
+    },
+  ));
+
 void test("desktop installs settings only after the keyboard shortcut row is unique", () =>
   withFixture(
     {

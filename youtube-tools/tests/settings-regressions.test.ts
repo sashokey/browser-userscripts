@@ -30,7 +30,7 @@ class Element extends EventTarget {
   matches(selector: string): boolean {
     return (
       selector === this.name ||
-      selector === `.${this.className}` ||
+      this.className.split(/\s+/).some((name) => selector === `.${name}`) ||
       (this.name === "ytd-browse" &&
         selector === 'ytd-browse[page-subtype="home"]') ||
       (this.name === "ytd-multi-page-menu-renderer" &&

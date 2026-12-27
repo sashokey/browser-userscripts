@@ -17,10 +17,9 @@ const menuSelector =
 const watchedIcon =
   "M12 4.5C6.5 4.5 2 8 2 12s4.5 7.5 10 7.5S22 16 22 12 17.5 4.5 12 4.5Zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z";
 
-const rules = `
+const desktopRules = `
   .ytt-setting-group{--ytt-setting-accent:var(--yt-sys-color-baseline--call-to-action,var(--yt-spec-call-to-action,Highlight));display:block}
   .ytt-setting{box-sizing:border-box;display:flex;align-items:center;gap:16px;inline-size:100%;block-size:40px;padding:0 16px;border:0;text-align:start;color:var(--yt-sys-color-baseline--text-primary,var(--yt-spec-text-primary,currentColor));background:transparent;cursor:pointer;font:400 14px/20px Roboto,Arial,sans-serif}
-  ytm-settings .ytt-setting{block-size:48px}
   .ytt-setting:hover,.ytt-setting:focus-visible{background:var(--yt-sys-color-baseline--state-mono-standard-hovered,var(--yt-spec-badge-chip-background,rgba(127,127,127,.16)))}
   .ytt-setting:focus-visible{outline:2px solid var(--ytt-setting-accent);outline-offset:-2px}
   .ytt-setting:active{background:var(--yt-sys-color-baseline--state-mono-standard-pressed,var(--yt-spec-10-percent-layer,rgba(127,127,127,.28)))}
@@ -60,10 +59,72 @@ function desktopAnchor(menus: readonly Element[]): Element | undefined {
   return eligible.length === 1 ? eligible[0] : eligible.find(visible);
 }
 
+function mobileRow(title: HTMLSpanElement) {
+  function block(className: string, ...children: Element[]): HTMLDivElement {
+    const element = document.createElement("div");
+    element.className = className;
+    element.append(...children);
+    return element;
+  }
+
+  const icon = document.createElement("c3-icon");
+  icon.append(svg(watchedIcon));
+  const shape = document.createElement("switch-shape");
+  shape.className = "ytSwitchShapeHost";
+  shape.setAttribute("aria-hidden", "true");
+  const track = document.createElement("div");
+  const knob = document.createElement("div");
+  shape.append(track, knob);
+  const row = block(
+    "setting-generic-category-block",
+    block("setting-generic-category-icon", icon),
+    block("setting-generic-category-title-block", title),
+    block("setting-boolean-toggle-button", shape),
+  );
+  return {
+    row,
+    reflect(checked: boolean) {
+      track.className = checked
+        ? "ytSwitchShapeTrack ytSwitchShapeTrackActive"
+        : "ytSwitchShapeTrack";
+      knob.className = checked
+        ? "ytSwitchShapeKnob ytSwitchShapeKnobActive"
+        : "ytSwitchShapeKnob";
+    },
+  };
+}
+
+function watchedControl() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = mobile
+    ? "ytt-setting setting-generic-category"
+    : "ytt-setting";
+  button.setAttribute("role", mobile ? "switch" : "menuitemcheckbox");
+  const title = document.createElement("span");
+  title.className = mobile ? "title-text" : "ytt-setting-title";
+  title.textContent = message("watched");
+  const native = mobile ? mobileRow(title) : undefined;
+  if (native !== undefined) button.append(native.row);
+  else {
+    const knob = document.createElement("span");
+    knob.className = "ytt-setting-switch";
+    knob.setAttribute("aria-hidden", "true");
+    button.append(svg(watchedIcon), title, knob);
+  }
+  function reflect(): void {
+    const checked = enabled("showWatched");
+    button.setAttribute("aria-checked", String(checked));
+    native?.reflect(checked);
+  }
+  reflect();
+  return { button, reflect };
+}
+
 export function settings(): void {
-  GM_addStyle(rules);
+  if (!mobile) GM_addStyle(desktopRules);
   audioControl();
-  let watchedButton: HTMLButtonElement | undefined;
+  let watched: ReturnType<typeof watchedControl> | undefined;
   let mounted: Element | null = null;
 
   function mount(menus: readonly Element[] = [], scope?: Element): void {
@@ -72,7 +133,7 @@ export function settings(): void {
       if (mounted !== null) {
         mounted.remove();
         mounted = null;
-        watchedButton = undefined;
+        watched = undefined;
       }
       return;
     }
@@ -84,33 +145,24 @@ export function settings(): void {
     )
       return;
     mounted?.remove();
-    const group = document.createElement("div");
+    const group = document.createElement(
+      mobile ? "ytm-setting-boolean-renderer" : "div",
+    );
     group.className = "ytt-setting-group";
     mounted = group;
 
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "ytt-setting";
-    button.setAttribute("role", mobile ? "switch" : "menuitemcheckbox");
-    button.setAttribute("aria-checked", String(enabled("showWatched")));
-    const text = document.createElement("span");
-    text.className = "ytt-setting-title";
-    text.textContent = message("watched");
-    const knob = document.createElement("span");
-    knob.className = "ytt-setting-switch";
-    knob.setAttribute("aria-hidden", "true");
-    button.append(svg(watchedIcon), text, knob);
+    watched = watchedControl();
+    const { button } = watched;
     activation(button, () => {
-      if (watchedButton === button && button.isConnected) flip("showWatched");
+      if (watched?.button === button && button.isConnected) flip("showWatched");
     });
-    watchedButton = button;
     group.append(button);
     if (anchor !== undefined) anchor.after(group);
     else scope?.append(group);
   }
 
   listen("showWatched", () => {
-    watchedButton?.setAttribute("aria-checked", String(enabled("showWatched")));
+    watched?.reflect();
   });
   if (mobile) {
     app((root, signal) => {
@@ -145,7 +197,7 @@ export function settings(): void {
           observer.disconnect();
           mounted?.remove();
           mounted = null;
-          watchedButton = undefined;
+          watched = undefined;
         },
         { once: true },
       );
