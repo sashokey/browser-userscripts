@@ -17,9 +17,10 @@ const masthead = `<ytd-masthead><div id="buttons">
 
 function compactEntry(href: string, label: string): string {
   return `<ytd-mini-guide-entry-renderer>
-    <a id="endpoint" class="yt-simple-endpoint" href="${href}" title="${label}" aria-label="${label}">
+    <a id="endpoint" class="yt-simple-endpoint" href="${href}" aria-label="${label}">
       <yt-icon id="icon"><svg><path d="M1 1h2"/></svg></yt-icon>
       <span class="title">${label}</span>
+      <tp-yt-paper-tooltip animation-delay="0" offset="0" position="right">${label}</tp-yt-paper-tooltip>
     </a>
   </ytd-mini-guide-entry-renderer>`;
 }
@@ -101,7 +102,7 @@ void test("desktop compact guide uses the labels, links, and icons from You", ()
       ] as const) {
         assert.ok(link !== undefined);
         assert.equal(link.getAttribute("aria-label"), label);
-        assert.equal(link.getAttribute("title"), label);
+        assert.equal(link.hasAttribute("title"), false);
         assert.equal(link.querySelector(".title")?.textContent, caption);
         assert.equal(link.querySelector("svg path")?.getAttribute("d"), path);
 
@@ -183,6 +184,10 @@ void test("desktop shortcuts show native icons before the guide loads and adopt 
       await fixture.settle();
       assert.equal(later.getAttribute("aria-label"), "Посмотреть позже");
       assert.equal(
+        later.querySelector("tp-yt-paper-tooltip")?.textContent,
+        "Посмотреть позже",
+      );
+      assert.equal(
         later.querySelector(".title")?.textContent,
         "Посмотреть\nпозже",
       );
@@ -193,6 +198,10 @@ void test("desktop shortcuts show native icons before the guide loads and adopt 
       source.title = "Журнал";
       await fixture.settle();
       assert.equal(history.getAttribute("aria-label"), "Журнал");
+      assert.equal(
+        history.querySelector("tp-yt-paper-tooltip")?.textContent,
+        "Журнал",
+      );
       assert.equal(
         history.querySelector("svg path")?.getAttribute("d"),
         historyPath,
@@ -248,6 +257,16 @@ void test("desktop rail keeps shortcut icons and native spacing without labels",
         const selector = `ytd-mini-guide-renderer a[href="${href}"]`;
         const link = fixture.element(selector);
         assert.equal(link.getAttribute("aria-label"), label);
+        const tips = link.querySelectorAll(":scope > tp-yt-paper-tooltip");
+        assert.equal(tips.length, 1);
+        const tip = tips[0];
+        assert.ok(tip !== undefined);
+        assert.equal(tip.textContent, label);
+        assert.equal(tip.getAttribute("position"), "right");
+        assert.equal(tip.getAttribute("offset"), "0");
+        assert.equal(tip.getAttribute("animation-delay"), "0");
+        assert.equal(fixture.window.getComputedStyle(tip).width, "max-content");
+        assert.equal(link.hasAttribute("title"), false);
         assert.equal(fixture.visible(selector + " svg"), true);
         assert.equal(fixture.visible(selector + " .title"), false);
         assert.equal(padding(link), padding(home));
@@ -257,6 +276,35 @@ void test("desktop rail keeps shortcut icons and native spacing without labels",
       await fixture.settle();
       assert.equal(fixture.visible('a[href="/playlist?list=WL"] .title'), true);
       assert.equal(fixture.visible('a[href="/feed/history"] .title'), true);
+    },
+  ));
+
+void test("hovering History reaches its tooltip without opening the Subscriptions menu", () =>
+  withFixture(
+    {
+      host: "www.youtube.com",
+      html: `<ytd-app>${compactGuide}${expandedGuide}</ytd-app>`,
+    },
+    (fixture) => {
+      const history = fixture.element(
+        'ytd-mini-guide-renderer a[href="/feed/history"]',
+      );
+      const account = fixture.element(
+        'ytd-mini-guide-renderer a[href="/feed/you"]',
+      );
+      const hovered: string[] = [];
+      for (const [target, name] of [
+        [history.parentElement, "Subscriptions"],
+        [history, "History"],
+        [account.parentElement, "You"],
+      ] as const) {
+        assert.ok(target !== null);
+        target.addEventListener("mouseenter", () => {
+          hovered.push(name);
+        });
+        target.dispatchEvent(new fixture.window.MouseEvent("mouseenter"));
+      }
+      assert.deepEqual(hovered, ["History", "You"]);
     },
   ));
 

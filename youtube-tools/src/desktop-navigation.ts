@@ -4,6 +4,7 @@ const createIcon =
   "M12 3a1 1 0 00-1 1v7H4a1 1 0 000 2h7v7a1 1 0 002 0v-7h7a1 1 0 000-2h-7V4a1 1 0 00-1-1Z";
 
 const shortcutAttribute = "data-ytt-compact-shortcut";
+const shortcutEntry = `ytd-mini-guide-entry-renderer:has(> a[${shortcutAttribute}])`;
 const endpoint = "ytd-mini-guide-entry-renderer > a#endpoint";
 const watchLaterHref = "/playlist?list=WL";
 type Shortcut = {
@@ -35,7 +36,10 @@ export function desktopNavigation(): void {
      ytd-mini-guide-renderer[no-labels] ${shortcut} > .title {
        display: none !important;
      }
-     ytd-mini-guide-entry-renderer:has(> a[${shortcutAttribute}]) #ally-menu-button {
+     ${shortcut} > tp-yt-paper-tooltip {
+       width: max-content;
+     }
+     ${shortcutEntry} #ally-menu-button {
        display: none !important;
      }
      ${watchLaterShortcut} {
@@ -143,10 +147,12 @@ function replaceShortcut(
       : title;
 
   if (installed) {
-    if (original.title !== title) {
-      original.title = title;
+    if (original.getAttribute("aria-label") !== title) {
       original.setAttribute("aria-label", title);
       label.textContent = caption;
+      original
+        .querySelector(":scope > tp-yt-paper-tooltip")
+        ?.replaceWith(shortcutTooltip(title));
     }
     return;
   }
@@ -158,7 +164,6 @@ function replaceShortcut(
   replacement.className = original.className;
   replacement.setAttribute(shortcutAttribute, "");
   replacement.setAttribute("href", href);
-  replacement.title = title;
   replacement.setAttribute("aria-label", title);
   replacement.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -173,8 +178,28 @@ function replaceShortcut(
   const text = document.createElement("span");
   text.className = label.className;
   text.textContent = caption;
-  replacement.append(graphic, text);
+  replacement.append(graphic, text, shortcutTooltip(title));
+  original.parentElement?.addEventListener(
+    "mouseenter",
+    preventShortcutMenu,
+    true,
+  );
   original.replaceWith(replacement);
+}
+
+function preventShortcutMenu(event: Event): void {
+  if (event.target instanceof Element && event.target.matches(shortcutEntry))
+    event.stopImmediatePropagation();
+}
+
+function shortcutTooltip(title: string): HTMLElement {
+  const tooltip = document.createElement("tp-yt-paper-tooltip");
+  tooltip.className = "style-scope ytd-mini-guide-entry-renderer";
+  tooltip.setAttribute("animation-delay", "0");
+  tooltip.setAttribute("offset", "0");
+  tooltip.setAttribute("position", "right");
+  tooltip.textContent = title;
+  return tooltip;
 }
 
 function nativeTitle(guide: Element | null, href: string): string | undefined {
